@@ -14,13 +14,13 @@
 </p>
 
 <p align="center">
-  <a href="https://liyanqing90.github.io/rootloom/">Website</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>English</strong>
+  <a href="https://qingye-lab.github.io/rootloom/">Website</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>English</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/liyanqing90/rootloom/actions/workflows/ci.yml"><img src="https://github.com/liyanqing90/rootloom/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/liyanqing90/rootloom?color=6D5EF7" alt="MIT license"></a>
-  <a href="https://github.com/liyanqing90/rootloom/releases"><img src="https://img.shields.io/github/v/release/liyanqing90/rootloom?display_name=tag&amp;sort=semver" alt="Latest release"></a>
+  <a href="https://github.com/qingye-lab/rootloom/actions/workflows/ci.yml"><img src="https://github.com/qingye-lab/rootloom/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/qingye-lab/rootloom?color=6D5EF7" alt="MIT license"></a>
+  <a href="https://github.com/qingye-lab/rootloom/releases"><img src="https://img.shields.io/github/v/release/qingye-lab/rootloom?display_name=tag&amp;sort=semver" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-39B98F" alt="Python 3.11+">
 </p>
 
@@ -78,7 +78,7 @@ You need Codex CLI or desktop with plugin support, Git, and Python 3.11+.
 ### 1. Install the plugin
 
 ```bash
-codex plugin marketplace add liyanqing90/rootloom
+codex plugin marketplace add qingye-lab/rootloom
 codex plugin add rootloom@rootloom
 ```
 
@@ -316,7 +316,7 @@ Rootloom Memory
 └── Separate experimental plugin
 ```
 
-The unmaintained 1.2.19 implementation is preserved as the [Archived Assurance Edition](https://github.com/liyanqing90/rootloom/tree/codex/enterprise-assurance). Human approval state machines, immutable audit chains, multi-agent audit runners, and recovery journals are not part of `main`.
+The unmaintained 1.2.19 implementation is preserved as the [Archived Assurance Edition](https://github.com/qingye-lab/rootloom/tree/codex/enterprise-assurance). Human approval state machines, immutable audit chains, multi-agent audit runners, and recovery journals are not part of `main`.
 
 ## Optional Rootloom Memory
 

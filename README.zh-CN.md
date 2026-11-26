@@ -14,13 +14,13 @@
 </p>
 
 <p align="center">
-  <a href="https://liyanqing90.github.io/rootloom/">项目网站</a> · <strong>简体中文</strong> · <a href="README.md">English</a>
+  <a href="https://qingye-lab.github.io/rootloom/">项目网站</a> · <strong>简体中文</strong> · <a href="README.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/liyanqing90/rootloom/actions/workflows/ci.yml"><img src="https://github.com/liyanqing90/rootloom/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/liyanqing90/rootloom?color=6D5EF7" alt="MIT 许可证"></a>
-  <a href="https://github.com/liyanqing90/rootloom/releases"><img src="https://img.shields.io/github/v/release/liyanqing90/rootloom?display_name=tag&amp;sort=semver" alt="最新版本"></a>
+  <a href="https://github.com/qingye-lab/rootloom/actions/workflows/ci.yml"><img src="https://github.com/qingye-lab/rootloom/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/qingye-lab/rootloom?color=6D5EF7" alt="MIT 许可证"></a>
+  <a href="https://github.com/qingye-lab/rootloom/releases"><img src="https://img.shields.io/github/v/release/qingye-lab/rootloom?display_name=tag&amp;sort=semver" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-39B98F" alt="Python 3.11+">
 </p>
 
@@ -76,7 +76,7 @@ Coding Agent 很擅长生成“看上去合理”的补丁。但看上去合理�
 ### 1. 安装插件
 
 ```bash
-codex plugin marketplace add liyanqing90/rootloom
+codex plugin marketplace add qingye-lab/rootloom
 codex plugin add rootloom@rootloom
 ```
 
@@ -294,7 +294,7 @@ Rootloom Memory
 └── 独立实验插件
 ```
 
-不再维护的 1.2.19 实现保存在 [Archived Assurance Edition](https://github.com/liyanqing90/rootloom/tree/codex/enterprise-assurance)。Human Review 状态机、不可篡改 Audit Chain、多代理审计 Runner 和 Recovery Journal 不属于 `main`。
+不再维护的 1.2.19 实现保存在 [Archived Assurance Edition](https://github.com/qingye-lab/rootloom/tree/codex/enterprise-assurance)。Human Review 状态机、不可篡改 Audit Chain、多代理审计 Runner 和 Recovery Journal 不属于 `main`。
 
 ## 可选 Rootloom Memory
 
