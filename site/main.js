@@ -111,6 +111,8 @@ const messages = {
     footerLine: "Codex-native engineering with a bounded portable preview.",
     githubRepository: "GitHub repository",
     license: "MIT License",
+    authorAria: "Visit Yanqing Li's personal site (yanqing.li)",
+    authorName: "Yanqing Li",
   },
   zh: {
     pageTitle: "Rootloom — 让每一次代码修改都说得清",
@@ -218,6 +220,8 @@ const messages = {
     footerLine: "Codex 原生工程工作流，并提供边界明确的可移植预览。",
     githubRepository: "GitHub 仓库",
     license: "MIT 许可证",
+    authorAria: "访问李彦卿个人网站（yanqing.li）",
+    authorName: "李彦卿",
   },
 };
 
