@@ -62,12 +62,14 @@ active product line.
 
 ## Compatibility
 
-Pull-request CI derives focused component tests from changed paths, always runs the
-repository validator, and fails closed to the full suite for unknown executable paths
-or shared test-selection infrastructure. `main` keeps one canonical full Python 3.11
-run; affected modules are repeated on Python 3.14, while macOS/Windows run only affected
-portable contracts. A weekly or manually dispatched workflow runs the full supported
-Python matrix and complete portable-contract subset.
+Pull-request CI derives focused component tests from changed paths once in `scope`, always
+runs the repository validator, shards `unittest` across parallel standard-library workers,
+and fails closed to the full suite for unknown executable paths or shared test-selection
+infrastructure. `main` keeps one canonical full Python 3.11 run; affected compatibility
+cases repeat on Python 3.14 and `windows-latest` during pull requests, while `main` pushes
+and weekly or manually dispatched runs include `macos-latest` alongside `windows-latest`
+plus the full supported Python matrix and complete portable-contract subset. A final `ci-ok`
+gate aggregates all executed and skipped jobs.
 
 The path-gated pinned Codex compatibility job proves native marketplace/plugin installation has no
 global-policy or review-gate side effects, exercises the optional personal setup round

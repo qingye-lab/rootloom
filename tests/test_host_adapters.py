@@ -118,12 +118,29 @@ class HostAdapterTests(unittest.TestCase):
                 / "vscode-copilot/template/.github/hooks/rootloom.json"
             ).read_text(encoding="utf-8")
         )
+        antigravity = json.loads(
+            (ADAPTERS / "antigravity/template/.agents/hooks.json").read_text(
+                encoding="utf-8"
+            )
+        )
         kiro = json.loads(
             (
                 ADAPTERS
                 / "kiro/template/.kiro/hooks/rootloom-session-context.json"
             ).read_text(encoding="utf-8")
         )
+
+        self.assertEqual(set(antigravity), {"rootloom-session-context"})
+        self.assertEqual(set(antigravity["rootloom-session-context"]), {"SessionStart"})
+        agy_hook = antigravity["rootloom-session-context"]["SessionStart"][0]
+        self.assertEqual(agy_hook["type"], "command")
+        self.assertEqual(agy_hook["timeout"], 10)
+        self.assertIn("--protocol antigravity --allow-untrusted", agy_hook["command"])
+        self.assertIn(
+            '"../.rootloom/rootloom-adapter/seed_project_guidance.py"',
+            agy_hook["command"],
+        )
+        self.assertEqual(shlex.split(agy_hook["command"])[0:2], ["python3", "-B"])
 
         self.assertEqual(cursor["version"], 1)
         self.assertEqual(set(cursor["hooks"]), {"sessionStart"})
@@ -155,7 +172,12 @@ class HostAdapterTests(unittest.TestCase):
             self.assertEqual(shlex.split(command)[0:2], ["python3", "-B"])
 
     def test_every_adapter_vendors_canonical_runtime_bytes(self) -> None:
-        for template in ("cursor/template", "vscode-copilot/template", "kiro/template"):
+        for template in (
+            "antigravity/template",
+            "cursor/template",
+            "vscode-copilot/template",
+            "kiro/template",
+        ):
             with self.subTest(template=template):
                 runtime = ADAPTERS / template / ".rootloom/rootloom-adapter"
                 self.assertEqual(
@@ -184,6 +206,17 @@ class HostAdapterTests(unittest.TestCase):
         )
         self.assertEqual(contract["baseline"]["session_context"]["access"], "read-only")
         self.assertEqual(contract["baseline"]["session_context"]["maximum_bytes"], 4096)
+        self.assertEqual(
+            contract["hosts"]["antigravity"]["runtime_status"], "smoke-verified"
+        )
+        self.assertEqual(
+            contract["hosts"]["antigravity"]["verification"],
+            "live-cli-smoke-and-static-synthetic",
+        )
+        self.assertEqual(
+            contract["hosts"]["antigravity"]["config"],
+            "antigravity/template/.agents/hooks.json",
+        )
         for host in ("cursor", "vscode", "github-copilot", "kiro"):
             self.assertEqual(contract["hosts"][host]["runtime_status"], "pending")
             self.assertEqual(
@@ -206,6 +239,15 @@ class HostAdapterTests(unittest.TestCase):
             base = Path(temporary)
             contexts: dict[str, str] = {}
             cases = {
+                "antigravity": (
+                    "antigravity/template",
+                    ".agents/hooks.json",
+                    {
+                        "cwd": None,
+                        "hookEventName": "SessionStart",
+                        "conversationId": "agy-conv",
+                    },
+                ),
                 "cursor": (
                     "cursor/template",
                     ".cursor/hooks.json",
@@ -248,15 +290,21 @@ class HostAdapterTests(unittest.TestCase):
                 )
                 event["cwd"] = str(project)
                 config = json.loads((project / config_path).read_text(encoding="utf-8"))
-                if host == "cursor":
+                if host == "antigravity":
+                    command = config["rootloom-session-context"]["SessionStart"][0]["command"]
+                    run_cwd = project / ".agents"
+                elif host == "cursor":
                     command = config["hooks"]["sessionStart"][0]["command"]
+                    run_cwd = project
                 elif host in {"vscode", "copilot"}:
                     command = config["hooks"]["sessionStart"][0]["command"]
+                    run_cwd = project
                 else:
                     command = config["hooks"][0]["action"]["command"]
+                    run_cwd = project
                 completed = subprocess.run(
                     command,
-                    cwd=project,
+                    cwd=run_cwd,
                     input=json.dumps(event),
                     capture_output=True,
                     text=True,
@@ -265,7 +313,11 @@ class HostAdapterTests(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(completed.returncode, 0, completed.stderr)
-                if host == "cursor":
+                if host == "antigravity":
+                    payload = json.loads(completed.stdout)
+                    self.assertEqual(set(payload), {"injectSteps"})
+                    contexts[host] = payload["injectSteps"][0]["systemMessage"]["systemMessage"]
+                elif host == "cursor":
                     contexts[host] = json.loads(completed.stdout)["additional_context"]
                 elif host == "vscode":
                     contexts[host] = json.loads(completed.stdout)["hookSpecificOutput"]["additionalContext"]
@@ -292,7 +344,7 @@ class HostAdapterTests(unittest.TestCase):
 
             runtime_script = project / ".rootloom/rootloom-adapter/seed_project_guidance.py"
             oversized = '{"padding":"' + ("x" * (1024 * 1024)) + '"}'
-            for protocol in ("cursor", "copilot", "auto", "kiro"):
+            for protocol in ("antigravity", "cursor", "copilot", "auto", "kiro"):
                 argv = [
                     sys.executable,
                     "-B",

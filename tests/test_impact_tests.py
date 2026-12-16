@@ -82,10 +82,16 @@ class ImpactTestSelectionTests(unittest.TestCase):
         self.assertIn("unclassified changed path", selection.reasons[0])
 
     def test_changed_test_maps_to_its_own_component(self) -> None:
-        selection = self.select("tests/test_web_telemetry.py")
+        selection = self.select("tests/test_website.py")
 
         self.assertEqual(selection.groups, ("web",))
-        self.assertEqual(selection.modules, ("tests.test_web_telemetry",))
+        self.assertEqual(selection.modules, ("tests.test_website",))
+
+    def test_release_workflow_selects_setup_and_packaging(self) -> None:
+        selection = self.select(".github/workflows/release-evidence.yml")
+
+        self.assertEqual(selection.groups, ("setup", "packaging"))
+        self.assertTrue(selection.portable)
 
     def test_platform_lane_is_limited_to_platform_sensitive_components(self) -> None:
         for path in (
@@ -329,6 +335,65 @@ class ImpactTestSelectionTests(unittest.TestCase):
         self.assertEqual(values["portable"], "true")
         self.assertEqual(values["full-matrix"], "true")
         self.assertEqual(values["python-edge"], "false")
+        self.assertEqual(json.loads(values["portable-os"]), ["macos-latest", "windows-latest"])
+
+    def test_pr_portable_matrix_defers_macos_while_keeping_windows(self) -> None:
+        selection = self.select("plugins/rootloom/skills/setup-rootloom/scripts/setup_rootloom.py")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            self.selector.write_github_output(
+                output,
+                selection,
+                canonical_full=False,
+                full_matrix=False,
+                include_macos=False,
+            )
+            values = dict(
+                line.split("=", 1)
+                for line in output.read_text(encoding="utf-8").splitlines()
+            )
+        self.assertEqual(values["groups"], "setup")
+        self.assertEqual(values["fallback-full"], "false")
+        self.assertEqual(values["portable"], "true")
+        self.assertEqual(json.loads(values["portable-os"]), ["windows-latest"])
+
+    def test_preselected_groups_and_fallback_avoid_recomputing_git_diff(self) -> None:
+        args = self.selector.parser().parse_args(
+            ["run", "--groups", "setup,packaging", "--fallback-full", "false", "--lane", "primary"]
+        )
+        selection = self.selector.resolve_selection(args)
+        self.assertEqual(selection.groups, ("setup", "packaging"))
+        self.assertFalse(selection.fallback_full)
+        self.assertEqual(selection.mode, "focused")
+
+        empty_args = self.selector.parser().parse_args(
+            ["run", "--groups", "", "--fallback-full", "false", "--lane", "primary"]
+        )
+        empty_selection = self.selector.resolve_selection(empty_args)
+        self.assertEqual(empty_selection.groups, ())
+        self.assertEqual(empty_selection.mode, "validate")
+
+        unknown_args = self.selector.parser().parse_args(
+            ["run", "--groups", "does-not-exist", "--fallback-full", "false"]
+        )
+        unknown_selection = self.selector.resolve_selection(unknown_args)
+        self.assertTrue(unknown_selection.fallback_full)
+
+    def test_parallel_job_resolution_and_unittest_discovery(self) -> None:
+        self.assertGreaterEqual(self.selector.resolve_jobs("auto"), 1)
+        self.assertLessEqual(self.selector.resolve_jobs("auto"), 4)
+        self.assertEqual(self.selector.resolve_jobs("2"), 2)
+        with self.assertRaises(self.selector.argparse.ArgumentTypeError):
+            self.selector.resolve_jobs("0")
+        discovered = self.selector.discover_unittest_ids(
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]
+        )
+        self.assertIsNotNone(discovered)
+        assert discovered is not None
+        self.assertIn(
+            "tests.test_impact_tests.ImpactTestSelectionTests.test_parallel_job_resolution_and_unittest_discovery",
+            discovered,
+        )
 
 
 if __name__ == "__main__":

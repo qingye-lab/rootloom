@@ -126,7 +126,7 @@ Artifact Context Lane：本地标准库 Helper 计算哈希、去重并缓存与
 把安装、更新、权限和客户端交互交给各个客户端，因此请使用目标客户端自己的流程，并
 把 `portable/rootloom/` 选作插件根目录。
 
-Cursor、VS Code、GitHub Copilot CLI 与 Kiro 原样使用同一份包，不增加平台 Manifest，
+Google Antigravity（`agy`）、Cursor、VS Code、GitHub Copilot CLI 与 Kiro 原样使用同一份包，不增加平台 Manifest，
 也不复制 Skills；区别只在加载配置。Copilot Cloud 仍需要已经发布且可解析的 Marketplace
 入口，Rootloom 当前尚未提供。Codex 保留原生包，是因为它的托管 Hook、Setup 与界面
 Surface 有意大于 Agent Plugins v1。
@@ -139,11 +139,13 @@ Host 可以使用普通有界读取，不创建语义缓存回执。明确请求
 
 仓库检查能够证明包结构、路径包含关系、Agent Skills 元数据、相对 References 以及与
 原生来源同步；一次性的 Codex CLI 冒烟还会证明 Codex 能够安装这个独立包，且安装产物
-精确包含三个 Skill 目录与自包含 Helper。静态与合成测试还覆盖可选 Host Adapter Envelope，
+精确包含三个 Skill 目录与自包含 Helper；实机 Antigravity CLI 冒烟（`make antigravity-compatibility-smoke`）
+进一步验证了三 Skill 原生发现、只读 `SessionStart` 适配器、只读 Review、Scoped Change、Evidence 失败关闭与干净卸载。
+静态与合成测试还覆盖可选 Host Adapter Envelope，
 但这些检查不能证明运行时发现、激活，也不能证明 Cursor、VS Code、
 GitHub Copilot、Kiro 或所有兼容客户端中的运行行为完全一致。精确能力矩阵、迁移和
 回滚边界参见
-[Agent Plugins 可移植预览](docs/agent-plugins.zh-CN.md)，其中包含 Cursor、VS Code、
+[Agent Plugins 可移植预览](docs/agent-plugins.zh-CN.md)，其中包含 Antigravity、Cursor、VS Code、
 Copilot 与 Kiro 的精确加载步骤、运行冒烟门槛、迁移和回滚边界。
 
 ## 按任务选择工作流
@@ -248,7 +250,7 @@ Tag Workflow 检查源码/打包完整性、Setup 行为及 Tag/版本一致性�
 
 `--reviewable-path` 是 Intake-only 的精确文件声明。它会拒绝 Ignored 文件、Symlink、Hardlink、歧义重复项、强秘密材料，以及标记为 `assume-unchanged` 或 `skip-worktree` 的 Git 条目。Summary 中的 `reviewability_policy` 会记录精确路径与 `policy_provenance`；历史声明不再符合当前策略时，会在读取内容前返回 `reintake-required`。
 
-Evidence 与 Bundle 路径必须同时位于仓库 Worktree 和解析后的 Git Common Directory 之外。可选授权模式为本条命令、普通权限与所有权限：普通权限**跨任务持久**，但每个任务仍需要明确目标与范围；**所有权限绝不会被自动推断**。Archived Assurance Edition 继续保存在 `codex/enterprise-assurance`，但不承诺活跃维护。
+Evidence 与 Bundle 路径必须同时位于仓库 Worktree 和解析后的 Git Common Directory 之外。可选全局指导默认采用顺应宿主的 `autonomous` 档（在全授权宿主下连续执行不打断，仅在未请求的生产破坏、付费开销、共享默认分支强推或凭证风险时暂停）；需要保守对话审批时可通过 `--autonomy-profile guarded` 启用本条命令、普通权限与所有权限：普通权限**跨任务持久**，但每个任务仍需要明确目标与范围；**所有权限绝不会被自动推断**。Archived Assurance Edition 继续保存在 `codex/enterprise-assurance`，但不承诺活跃维护。
 
 </details>
 
@@ -261,7 +263,7 @@ Evidence 与 Bundle 路径必须同时位于仓库 Worktree 和解析后的 Git 
 
 ```text
 $setup-rootloom
-先展示 personal preset 的安装计划；如果没有冲突，再执行安装。
+先展示 guidance preset 的安装计划；如果没有冲突，再执行安装。
 ```
 
 Setup 会先展示计划、拒绝冲突、建立备份，并在文档化边界内支持回滚。它不会修改模型、推理强度、沙箱、审批策略、Provider、MCP Server、插件或 App。参见[安装、升级与回滚](docs/setup.zh-CN.md)。
@@ -318,10 +320,6 @@ codex plugin add rootloom-memory@rootloom
 - [从 Rootloom 4.0 迁移到 4.1](docs/migration-4.1.zh-CN.md)
 - [参与贡献](CONTRIBUTING.zh-CN.md)
 
-## 网站遥测
-
-公开的 GitHub Pages 网站只在全局 `index.html` 中加载一次 VibeLoft 官方浏览器运行时。Rootloom 不安装遥测包、不手动发送 Page View、不让浏览器直接访问 Supabase，也不配置其他 Collector。随机第一方设备 ID、粗粒度环境摘要、GPC/DNT、导航覆盖、重试和失败隔离都由官方运行时负责。由于发布运行时已经混淆，发布门禁固定一次“请求全部拦截”的浏览器审核所确认构建的精确 SHA-256；任何上游变化都会失败关闭。具体边界、复审方式与回滚见已接受的[网站遥测决策](docs/decisions/2026-07-17-vibeloft-web-telemetry.md)。
-
 ## 开发
 
 ```bash
@@ -330,7 +328,6 @@ make validate
 make test
 make check
 make compatibility-smoke
-make telemetry-check
 
 # 在 http://localhost:8000 预览网站
 python3 -m http.server 8000

@@ -15,7 +15,7 @@ removing that package uses the target client's own lifecycle and never manages
 ## Install
 
 ```bash
-codex plugin marketplace add liyanqing90/rootloom
+codex plugin marketplace add qingye-lab/rootloom
 codex plugin add rootloom@rootloom
 ```
 
@@ -39,8 +39,8 @@ codex plugin add rootloom-memory@rootloom
 | Preset | Capabilities |
 | --- | --- |
 | `skills-only` | Skills only; Hook disabled |
-| `guidance` | `global-policy`, `project-context` |
-| `personal` | Guidance plus `autonomy`; default |
+| `guidance` | `global-policy`, `project-context`; recommended optional global preset |
+| `personal` | Guidance plus hardened `autonomy` Rules (`git commit` / `git clean --dry-run` allow, catastrophic `rm -rf` forbidden; high-risk/remote commands defer to host approval policy) |
 
 The empty capability selection used by `skills-only` is persisted as an intentional installed state. `status`, `plan`, and compatibility `apply` without a new explicit selection preserve it.
 
@@ -48,8 +48,8 @@ Only when the user explicitly wants a cross-project global layer, inspect and in
 
 ```bash
 python3 <setup-skill>/scripts/setup_rootloom.py list-components
-python3 <setup-skill>/scripts/setup_rootloom.py plan --preset personal
-python3 <setup-skill>/scripts/setup_rootloom.py install --preset personal
+python3 <setup-skill>/scripts/setup_rootloom.py plan --preset guidance
+python3 <setup-skill>/scripts/setup_rootloom.py install --preset guidance
 python3 <setup-skill>/scripts/setup_rootloom.py status
 ```
 
@@ -62,7 +62,24 @@ python3 <setup-skill>/scripts/setup_rootloom.py plan \
   --capabilities global-policy,project-context,autonomy
 ```
 
-Selecting `autonomy` always includes `global-policy`; Rules that suppress duplicate prompts must not be installed without the guidance that owns Standard, Single action, and Full authorization. Legacy `engineering` and `command-safety` input remains accepted only for compatibility.
+Selecting `autonomy` always includes `global-policy`; Rules that defer to host permission policy must be paired with the guidance that defines authorization boundaries. Legacy `engineering` and `command-safety` input remains accepted only for compatibility.
+
+### Autonomy profiles (`--autonomy-profile`)
+
+| Profile | Guidance asset | Behavior |
+| --- | --- | --- |
+| `autonomous` *(default)* | `assets/system/AGENTS.md` | Honors full-authority/autonomous host modes end-to-end with zero redundant chat interruptions; pauses only for unrequested production destruction, paid spend, shared default-branch (`main`/`master`) force-push, credential exposure, or material requirement ambiguity. |
+| `guarded` | `assets/system/AGENTS.guarded.md` | Conservative conversational authorization (`Standard`, `Single action`, and `Full`) that asks before high-risk, remote, or destructive actions. |
+
+```bash
+# Default host-first autonomous profile (zero redundant interruptions in full-access hosts)
+python3 <setup-skill>/scripts/setup_rootloom.py install --preset guidance
+
+# Opt into conservative conversational confirmation prompts
+python3 <setup-skill>/scripts/setup_rootloom.py install --preset guidance --autonomy-profile guarded
+```
+
+`upgrade` preserves both the installed capability selection and the installed `--autonomy-profile`. To switch between `autonomous` and `guarded`, roll back first and reinstall with the target profile.
 
 ## Managed targets
 
@@ -100,25 +117,23 @@ If the process stops between file replacements, `status` reports the pending tra
 
 ```bash
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git commit -m test
+codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git clean --dry-run
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git push origin main
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- gh pr merge 123 --merge
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- gh release create v1.0.0
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- npm publish
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- kubectl apply -f deployment.yaml
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git push --force-with-lease origin main
+codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git clean -fdx
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- gh release delete v1.0.0
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- terraform destroy
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git reset --hard
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- rm -rf /
 ```
 
-The 4.4 guidance refresh preserves the existing authorization meanings. An exact current
-request for one high-risk action supplies Single action authorization; do not require the
-user to choose the same permission again. A genuinely missing authorization or independent
-approval still blocks that action. No change to model, provider, sandbox, or other plugins
-is part of this guidance upgrade.
+The guidance refresh preserves the existing conversational authorization semantics while tightening static command Rules. An exact current request for one high-risk action supplies Single action authorization; do not require the user to choose the same permission again. A genuinely missing authorization or independent approval still blocks that action. No change to model, provider, sandbox, or other plugins is part of this guidance upgrade.
 
-Expected decisions are ten `allow`, followed by `forbidden`. The installed global guidance—not argv Rules—owns authorization state: Single action applies once, Standard persists across tasks for all non-high-risk steps of each explicit goal, and Full covers high-risk steps only in the current task and scope. The Rules avoid a second prompt after that semantic decision and retain only the catastrophic recursive-deletion hard deny. A more restrictive active Rule or platform policy can still prompt.
+Expected decisions are `allow` for the first two reversible local commands (`git commit` and `git clean --dry-run`), unmatched (`decision: null`, deferring to the host's native approval policy—meaning zero prompts in full-authority hosts) for remote-publication, deployment, infrastructure, and destructive commands, and `forbidden` for `rm -rf /`. The installed global guidance—not argv Rules—owns conversational authorization behavior: the default `autonomous` profile honors full-authority host modes continuously, while the optional `guarded` profile applies Single action once, Standard persists across tasks for all non-high-risk steps of each explicit goal, and Full covers high-risk steps only in the current task and scope. Static Rules no longer pre-allow broad high-risk or remote prefixes and retain the catastrophic recursive-deletion hard deny. A more restrictive active Rule or platform policy can still prompt or deny.
 If the host still classifies an exact authorized action as approval-requiring while the
 active task or organization profile forbids asking (for example
 `AskForApproval=Never`), treat that controlling profile as the blocker; repeating the

@@ -5722,6 +5722,143 @@ class EngineeringChangeTests(unittest.TestCase):
             summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
             self.assertFalse(summary["passed"])
 
+    def test_negated_and_regenerable_task_prose_does_not_fail_strict_coverage(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rootloom-change-", dir=Path.home()) as temporary:
+            root = Path(temporary)
+            repo = self.make_repo(root)
+            command = f"{sys.executable} -c 'assert True'"
+            core_claims = ("primary-behavior", "owning-invariant", "adjacent-path")
+            cases = (
+                ("negated-zh", "只做变量重命名，不涉及认证和支付"),
+                (
+                    "regenerable-schema",
+                    "Replace the internal plan-record schema v1 with v2. "
+                    "These records are temporary and can be regenerated instead of retaining a migration.",
+                ),
+                (
+                    "heuristic-mention",
+                    "Rename helper formatting label used near payment report",
+                ),
+            )
+            for name, task_text in cases:
+                with self.subTest(case=name):
+                    (repo / "app.py").write_text("value = 1\n", encoding="utf-8")
+                    subprocess.run(["git", "add", "app.py"], cwd=repo, check=True)
+                    subprocess.run(
+                        ["git", "commit", "--allow-empty", "-qm", f"reset-{name}"],
+                        cwd=repo,
+                        check=True,
+                    )
+                    governed = self.prepare_governed_change(
+                        root,
+                        repo,
+                        command=command,
+                        task=task_text,
+                        claims=core_claims,
+                        name=name,
+                    )
+                    (repo / "app.py").write_text(f"value = {name!r}\n", encoding="utf-8")
+                    output = root / f"run-{name}"
+                    completed = subprocess.run(
+                        [
+                            sys.executable,
+                            str(SCRIPT),
+                            "--repo",
+                            str(repo),
+                            "--output",
+                            str(output),
+                            *governed,
+                            "--strict",
+                            "--verify",
+                            command,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(completed.returncode, 0, completed.stderr + completed.stdout)
+                    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+                    self.assertEqual(summary["verification_coverage"], "complete")
+                    self.assertEqual(summary["quality_status"], "REVIEW_EVIDENCE_COMPLETE")
+                    self.assertTrue(summary["evidence_complete"])
+                    if name == "heuristic-mention":
+                        self.assertIn(
+                            "financial-boundaries",
+                            summary["verification_claims"].get("advisory_unverified", []),
+                        )
+
+    def test_path_based_auth_signal_still_enforces_auth_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rootloom-change-", dir=Path.home()) as temporary:
+            root = Path(temporary)
+            repo = self.make_repo(root)
+            auth_file = repo / "src" / "auth" / "token.py"
+            auth_file.parent.mkdir(parents=True, exist_ok=True)
+            auth_file.write_text("def verify(t):\n    return bool(t)\n", encoding="utf-8")
+            subprocess.run(["git", "add", "src/auth/token.py"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-qm", "add auth token"], cwd=repo, check=True)
+            command = f"{sys.executable} -c 'assert True'"
+            governed = self.prepare_governed_change(
+                root,
+                repo,
+                command=command,
+                allowed_paths=["src/auth/token.py"],
+                claims=("primary-behavior", "owning-invariant", "adjacent-path"),
+                task="Tighten token check",
+                name="auth-path",
+            )
+            auth_file.write_text("def verify(t):\n    return len(t) > 3\n", encoding="utf-8")
+            output = root / "run-auth"
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--repo",
+                    str(repo),
+                    "--output",
+                    str(output),
+                    *governed,
+                    "--strict",
+                    "--verify",
+                    command,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 4, completed.stderr)
+            summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["verification_coverage"], "partial")
+            self.assertIn("auth-boundaries", summary["verification_claims"]["missing"])
+
+    def test_trailing_negation_preserves_affirmative_defect_and_risk_signals(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="rootloom-change-", dir=Path.home()) as temporary:
+            repo = self.make_repo(Path(temporary))
+            en_assessment = analyze_change_intelligence(
+                repo,
+                task="Fix the authentication timeout bug without adding a database migration",
+                anticipated_paths=[],
+                changes=[{"status": " M", "path": "app.py", "original_path": ""}],
+                tracked_patch=b"",
+                declared_risk=None,
+            )
+            en_signals = {item["id"] for item in en_assessment["signals"]}
+            self.assertIn("defect-repair", en_signals)
+            self.assertIn("authentication", en_signals)
+            self.assertNotIn("persistence", en_signals)
+
+            zh_assessment = analyze_change_intelligence(
+                repo,
+                task="修复认证超时缺陷而不修改数据库结构",
+                anticipated_paths=[],
+                changes=[{"status": " M", "path": "app.py", "original_path": ""}],
+                tracked_patch=b"",
+                declared_risk=None,
+            )
+            zh_signals = {item["id"] for item in zh_assessment["signals"]}
+            self.assertIn("defect-repair", zh_signals)
+            self.assertIn("authentication", zh_signals)
+            self.assertNotIn("persistence", zh_signals)
+
 
 if __name__ == "__main__":
     unittest.main()

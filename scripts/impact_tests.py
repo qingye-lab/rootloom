@@ -4,14 +4,18 @@
 from __future__ import annotations
 
 import argparse
-import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import json
 import os
-import shlex
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
+import time
 from typing import Iterable
+import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +27,7 @@ GROUP_MODULES = {
     "change": ("tests.test_core_reset_eval", "tests.test_core_reset_runner"),
     "evidence": ("tests.test_engineering_change", "tests.test_evidence_orchestrator"),
     "memory": ("tests.test_project_memory",),
-    "web": ("tests.test_web_telemetry",),
+    "web": ("tests.test_website",),
 }
 GROUP_ORDER = tuple(GROUP_MODULES)
 PORTABLE_GROUPS = {"setup", "guidance", "packaging", "evidence", "memory"}
@@ -84,8 +88,8 @@ COMPATIBILITY_TESTS = {
         "tests.test_project_memory.ProjectMemoryTests.test_symlinked_memory_directory_is_refused",
     ),
     "web": (
-        # Standard-library HTML parser compatibility; collector hash policy runs once.
-        "tests.test_web_telemetry.WebTelemetryIntegrationTests.test_shared_validator_rejects_document_and_collector_drift",
+        # Standard-library HTML parser compatibility and zero-telemetry site contract.
+        "tests.test_website.WebsiteContractTests.test_shared_validator_rejects_telemetry_and_entry_drift",
     ),
 }
 
@@ -101,7 +105,7 @@ TEST_GROUPS = {
     "tests/test_engineering_change.py": {"evidence"},
     "tests/test_evidence_orchestrator.py": {"evidence"},
     "tests/test_project_memory.py": {"memory"},
-    "tests/test_web_telemetry.py": {"web"},
+    "tests/test_website.py": {"web"},
 }
 
 FULL_FALLBACK_PATHS = {
@@ -189,6 +193,9 @@ def select_paths(paths: Iterable[str]) -> Selection:
         if path in TEST_GROUPS:
             groups.update(TEST_GROUPS[path])
             continue
+        if path == "tests/antigravity_compatibility_smoke.py":
+            groups.add("packaging")
+            continue
         if path in {
             "tests/compatibility_smoke.py",
             "tests/portable_compatibility_smoke.py",
@@ -246,8 +253,6 @@ def select_paths(paths: Iterable[str]) -> Selection:
             "scripts/sync_portable_plugin.py",
         }:
             groups.add("packaging")
-        elif path == "scripts/verify_vibeloft_runtime.py":
-            groups.add("web")
         elif path == "index.html" or path.startswith("site/"):
             groups.add("web")
         elif path == ".github/workflows/codex-compatibility.yml":
@@ -255,7 +260,7 @@ def select_paths(paths: Iterable[str]) -> Selection:
         elif path == ".github/workflows/pages.yml":
             groups.add("web")
         elif path == ".github/workflows/release-evidence.yml":
-            groups.update(("change", "web"))
+            groups.update(("setup", "packaging"))
         elif path.startswith(".github/workflows/") or path.startswith(
             ".github/actions/"
         ):
@@ -343,6 +348,33 @@ def changed_paths(
 
 
 def resolve_selection(args: argparse.Namespace) -> Selection:
+    if getattr(args, "groups", None) is not None or getattr(
+        args, "fallback_full", None
+    ) is not None:
+        raw_groups = (getattr(args, "groups", None) or "").strip()
+        selected_groups = tuple(
+            group
+            for group in (item.strip() for item in raw_groups.split(","))
+            if group
+        )
+        unknown = [group for group in selected_groups if group not in GROUP_MODULES]
+        if unknown:
+            return Selection(
+                (),
+                True,
+                True,
+                False,
+                (f"unknown preselected group: {', '.join(unknown)}",),
+            )
+        ordered = tuple(group for group in GROUP_ORDER if group in set(selected_groups))
+        fallback = bool(getattr(args, "fallback_full", False))
+        return Selection(
+            groups=ordered,
+            fallback_full=fallback,
+            portable=fallback or bool(set(ordered) & PORTABLE_GROUPS),
+            codex=False,
+            reasons=("preselected fallback-full",) if fallback else (),
+        )
     if args.group:
         return select_groups(args.group)
     if args.path:
@@ -363,19 +395,146 @@ def write_github_output(
     *,
     canonical_full: bool,
     full_matrix: bool,
+    include_macos: bool = True,
 ) -> None:
     primary_mode = "full" if canonical_full else selection.mode
     python_edge = not full_matrix and (selection.fallback_full or bool(selection.modules))
     portable = full_matrix or selection.portable
+    portable_os = (
+        ["macos-latest", "windows-latest"]
+        if include_macos or full_matrix
+        else ["windows-latest"]
+    )
     lines = (
         f"primary-mode={primary_mode}",
+        f"groups={','.join(selection.groups)}",
+        f"fallback-full={str(selection.fallback_full).lower()}",
         f"python-edge={str(python_edge).lower()}",
         f"portable={str(portable).lower()}",
+        f"portable-os={json.dumps(portable_os)}",
         f"codex={str(selection.codex).lower()}",
         f"full-matrix={str(full_matrix).lower()}",
     )
     with output_path.open("a", encoding="utf-8") as output:
         output.write("\n".join(lines) + "\n")
+
+
+def resolve_jobs(raw: str | int) -> int:
+    if isinstance(raw, int):
+        if raw < 1:
+            raise argparse.ArgumentTypeError("jobs must be at least 1 or 'auto'")
+        return raw
+    value = raw.strip().lower()
+    if value == "auto":
+        return max(1, min(os.cpu_count() or 1, 4))
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("jobs must be at least 1 or 'auto'") from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("jobs must be at least 1 or 'auto'")
+    return parsed
+
+
+def _flatten_suite(suite: unittest.TestSuite) -> list[str] | None:
+    test_ids: list[str] = []
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            nested = _flatten_suite(item)
+            if nested is None:
+                return None
+            test_ids.extend(nested)
+        else:
+            if type(item).__name__ == "_FailedTest":
+                return None
+            test_ids.append(item.id())
+    return test_ids
+
+
+def discover_unittest_ids(command: list[str]) -> list[str] | None:
+    if len(command) < 4 or command[1:3] != ["-m", "unittest"]:
+        return None
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    loader = unittest.TestLoader()
+    try:
+        if command[3] == "discover":
+            targets = sorted(
+                f"tests.{path.stem}"
+                for path in (ROOT / "tests").glob("test_*.py")
+                if path.is_file()
+            )
+            if not targets:
+                return None
+            suite = loader.loadTestsFromNames(targets)
+        else:
+            targets = [item for item in command[3:] if not item.startswith("-")]
+            if not targets:
+                return None
+            suite = loader.loadTestsFromNames(targets)
+    except Exception:
+        return None
+    test_ids = _flatten_suite(suite)
+    if not test_ids:
+        return None
+    return sorted(dict.fromkeys(test_ids))
+
+
+def run_unittest_parallel(command: list[str], *, jobs: int) -> int | None:
+    if jobs <= 1:
+        return None
+    test_ids = discover_unittest_ids(command)
+    if test_ids is None or len(test_ids) < 8:
+        return None
+    worker_count = min(jobs, len(test_ids))
+    shards = [test_ids[index::worker_count] for index in range(worker_count)]
+    # Keep per-worker argv safely below platform limits (especially Windows CreateProcess).
+    if any(sum(len(name) + 1 for name in shard) > 16000 for shard in shards):
+        return None
+
+    environment = dict(os.environ)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    started = time.monotonic()
+
+    def execute_shard(shard: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "unittest", *shard],
+            cwd=ROOT,
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    with ThreadPoolExecutor(max_workers=worker_count) as pool:
+        results = list(pool.map(execute_shard, shards))
+
+    elapsed = time.monotonic() - started
+    failed_code = 0
+    skipped = 0
+    for index, completed in enumerate(results, start=1):
+        match = re.search(r"skipped=(\d+)", completed.stderr)
+        if match:
+            skipped += int(match.group(1))
+        if completed.returncode != 0:
+            failed_code = completed.returncode
+            print(
+                f"--- Worker {index}/{worker_count} FAILED (exit {completed.returncode}) ---",
+                file=sys.stderr,
+                flush=True,
+            )
+            if completed.stdout:
+                print(completed.stdout, end="", flush=True)
+            if completed.stderr:
+                print(completed.stderr, end="", file=sys.stderr, flush=True)
+    if failed_code == 0:
+        skip_note = f" (skipped={skipped})" if skipped else ""
+        print(
+            f"Ran {len(test_ids)} tests in {elapsed:.2f}s across {worker_count} workers{skip_note} — OK",
+            flush=True,
+        )
+    return failed_code
 
 
 def run_command(argv: list[str]) -> int:
@@ -454,11 +613,13 @@ def report_selection(selection: Selection, args: argparse.Namespace) -> None:
 def run_tests(selection: Selection, args: argparse.Namespace) -> int:
     report_selection(selection, args)
     commands = test_commands(selection, args)
+    jobs = resolve_jobs(getattr(args, "jobs", 1))
     if not commands:
         print("No impact-scoped checks selected.", flush=True)
     for command in commands:
         print(f"Running: {shlex.join(command)}", flush=True)
-        result = run_command(command)
+        parallel_result = run_unittest_parallel(command, jobs=jobs)
+        result = run_command(command) if parallel_result is None else parallel_result
         if result != 0:
             return result
     return 0
@@ -479,6 +640,16 @@ def parser() -> argparse.ArgumentParser:
         subparser.add_argument("--head")
         subparser.add_argument("--path", action="append")
         subparser.add_argument("--group", action="append", choices=GROUP_ORDER)
+        subparser.add_argument(
+            "--groups",
+            help="Comma-separated precomputed component groups from CI scope output",
+        )
+        subparser.add_argument(
+            "--fallback-full",
+            type=boolean,
+            default=None,
+            help="Precomputed full-suite fallback flag from CI scope output",
+        )
         subparser.add_argument("--include-untracked", action="store_true")
         subparser.add_argument("--canonical-full", type=boolean, default=False)
         subparser.add_argument("--full-matrix", type=boolean, default=False)
@@ -488,8 +659,20 @@ def parser() -> argparse.ArgumentParser:
         if command == "select":
             subparser.add_argument("--github-output", type=Path)
             subparser.add_argument(
+                "--include-macos",
+                type=boolean,
+                default=True,
+                help="Include macos-latest in portable-os CI matrix output",
+            )
+            subparser.add_argument(
                 "--json", action="store_true",
                 help="Print the planned checks as JSON without running them",
+            )
+        else:
+            subparser.add_argument(
+                "--jobs",
+                default="1",
+                help="Parallel unittest worker count ('auto' or positive integer; default: 1)",
             )
     return cli
 
@@ -504,6 +687,7 @@ def main() -> int:
                 selection,
                 canonical_full=args.canonical_full,
                 full_matrix=args.full_matrix,
+                include_macos=args.include_macos,
             )
         report_selection(selection, args)
         return 0

@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any
 import uuid
 
+from .legacy_baseline_v2 import is_legacy_v2_baseline, validate_legacy_v2_baseline
 from .state import DEFAULT_MAX_GIT_SECONDS, git_bounded, git_identity
 from .strict_json import parse_json_object
 from rootloom_paths import MAX_REVIEWABLE_PATHS, validate_reviewable_policy_path
@@ -24,7 +25,7 @@ BASELINE_FORMAT_V2 = "rootloom-change-baseline-v2"
 BASELINE_FORMAT_V3 = "rootloom-change-baseline-v3"
 BASELINE_FORMAT_V4 = "rootloom-change-baseline-v4"
 MAX_BASELINE_BYTES = 16 * 1024 * 1024
-PRODUCER_VERSION = "4.4.0"
+PRODUCER_VERSION = "5.0.0"
 MAX_FUTURE_CLOCK_SKEW_SECONDS = 300
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 GIT_OBJECT_PATTERN = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
@@ -605,13 +606,8 @@ def read_baseline_payload_with_hash(path: Path) -> tuple[dict[str, Any], str]:
             f"{BASELINE_FORMAT}, {BASELINE_FORMAT_V2}, {BASELINE_FORMAT_V3}, "
             f"or {BASELINE_FORMAT_V4}"
         )
-    if payload.get("format") == BASELINE_FORMAT_V2:
-        _validate_versioned_baseline(
-            payload,
-            version=2,
-            sealed_provenance="operator-sealed",
-            enforce_current_reviewability_policy=False,
-        )
+    if is_legacy_v2_baseline(payload):
+        validate_legacy_v2_baseline(payload, _validate_versioned_baseline)
     elif payload.get("format") == BASELINE_FORMAT_V3:
         _validate_versioned_baseline(
             payload,
@@ -650,20 +646,6 @@ def read_baseline_with_hash(
     ):
         raise ValueError("baseline belongs to a different repository/worktree")
     return payload, digest
-
-
-def load_baseline(
-    path: Path,
-    repo: Path,
-    *,
-    max_git_seconds: float = DEFAULT_MAX_GIT_SECONDS,
-) -> dict[str, Any]:
-    payload, _digest = read_baseline_with_hash(
-        path,
-        repo,
-        max_git_seconds=max_git_seconds,
-    )
-    return payload
 
 
 def sensitive_preservation(

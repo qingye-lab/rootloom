@@ -5,64 +5,27 @@ description: Complete scoped code changes with proportional verification; load g
 
 # Coding change
 
-Implement the user's requested outcome within the active repository guidance and authorized
-scope. A question or review alone does not authorize a repair. Preserve unrelated changes;
-a dirty worktree is a preservation constraint, not a reason to stop or escalate.
+Implement the requested outcome within repository guidance and authorized scope. A question or review alone never authorizes edits. Preserve unrelated tracked and untracked work; a dirty worktree is a preservation constraint, not a reason to clean or escalate.
 
 ## Diagnose and route
 
-Read the smallest evidence needed to identify the owner and verification boundary. For a
-defect, connect the observed trigger, violated invariant, root cause, and proposed repair.
-Initial uncertainty calls for bounded diagnosis; escalate only when materially different
-owners, compatibility choices, or high-risk assumptions remain. Label an unproved workaround
-as mitigation and explain its limitation and removal condition.
+Read only the evidence needed to identify the owning boundary and verification surface. For defects, trace trigger → owning boundary → violated invariant → root cause; label any unproved workaround as mitigation with its removal condition.
 
-Choose the route internally; do not ask the user to choose a workflow:
+Route internally without asking the user to pick a workflow:
 
-- `direct`: mechanical, local, reversible work. Inspect, edit, and check the target; no
-  Reference or separate challenge pass is required.
-- `scoped`: bounded defects, features, tests, refactors, and documentation. Use the checks
-  below without loading additional References by default.
-- `governed`: changes affecting security, production, infrastructure, destructive effects,
-  major dependencies, established public APIs, irreplaceable persisted contracts, or a
-  materially uncertain blast radius. Read [governed-change.md](references/governed-change.md)
-  and [verification-contract.md](references/verification-contract.md) before dependent edits.
-  Regenerable internal artifacts, file count, and keyword mentions alone do not trigger this
-  route; identify real consumers and changed behavior.
-- `evidence`: only on explicit request or an applicable repository requirement. Read
-  [evidence-mode.md](references/evidence-mode.md), [evidence-contract.md](references/evidence-contract.md),
-  and [verification-contract.md](references/verification-contract.md). Evidence records proof;
-  it does not grant authority or replace diagnosis.
-
-For deployment, release, infrastructure, production data, or other external execution, read
-[external-actions.md](references/external-actions.md). Verify exact authorization; preserve
-explicit approval gates and do not infer permission for destructive actions, purchases,
-credential/permission changes, incompatible contracts, or scope expansion. If a required
-procedure or authorization is unavailable, stop only the dependent action and continue
-independent authorized work. Platform and hard-deny controls remain authoritative.
+- `direct` / `scoped` (default, no Reference load): local mechanical edits, bounded defects, features, tests, refactors, and docs.
+- `governed`: changes touching security, production, infrastructure, destructive effects, major dependencies, established public APIs, irreplaceable persisted contracts, or materially uncertain blast radius. Read [governed-change.md](references/governed-change.md) and [verification-contract.md](references/verification-contract.md) before dependent edits. Regenerable internal artifacts, file count, or keyword mentions alone do not trigger this route; require real post-cutover consumers.
+- `evidence`: only on explicit request or applicable repository gate. Read [evidence-mode.md](references/evidence-mode.md), [evidence-contract.md](references/evidence-contract.md), and [verification-contract.md](references/verification-contract.md).
+- `external`: for deployment, release, infrastructure, production data, or external execution, read [external-actions.md](references/external-actions.md). Verify exact authorization, preserve approval gates, and never infer permission for destructive/irreversible actions; stop only the dependent action if blocked.
 
 ## Implement and verify
 
-Repair at the owning boundary with existing architecture and dependencies. Avoid unrelated
-cleanup, speculative abstractions, silent fallback, and weakened tests or security. Protect
-established external contracts and irreplaceable state; do not add compatibility paths
-without evidence of a consumer that needs them.
+Change the owning boundary minimally and coherently (complete renames and remove newly dead state) using existing architecture and dependencies. Avoid unrelated cleanup, speculative concurrency/abstraction layers, silent fallbacks, weakened tests, and unrequested compatibility paths for regenerable internal state.
 
-Check the requested behavior and owning invariant. Exercise a failure or alternate path,
-or inspect an analogous caller, when it addresses a concrete risk. For documentation,
-check a plausible misinterpretation instead of inventing runtime tests. Use the smallest
-relevant test, type/lint, build, runtime, or rendered-UI evidence; a full suite or matrix is
-needed only for unbounded impact, shared test infrastructure, or an explicit applicable gate.
-After checks pass, expand only for new changes, failures, or unresolved concerns.
+Verify the requested behavior, owning invariant, and key boundary/invalid-input/failure paths with proportional test commands (do not shrink edge-case coverage to save lines; for docs, check structure and plausible misinterpretation). Broaden check suites only for new edits, failures, unresolved risk, shared test infrastructure, or explicit gates.
 
-Review the final diff for scope and preservation of user work. Report the result, relevant
-verification actually observed, and material limitations. Never claim an unrun or failed
-check passed. For defect repair, explain whether the change fixes the root cause; use
-`ROOT_CAUSE_ALIGNMENT: PASS | FAIL` only when a formal reporting contract requests it.
+Inspect the final diff and untracked state for scope and preserved user work. Report exact executed commands, observed results, root cause (for defects), and material limitations; emit `ROOT_CAUSE_ALIGNMENT: PASS | FAIL` only when a formal contract requests it.
 
 ## Large artifacts
 
-Start with bounded reads sufficient for the task. Use [artifact-context.md](references/artifact-context.md)
-when repeated access or substantial context cost makes receipt reuse worthwhile, or when the
-user requests isolation. Worker availability is not a prerequisite for ordinary bounded
-analysis. Respect explicit isolation, file-access, retention, and upload restrictions.
+Use bounded local reads first. Load [artifact-context.md](references/artifact-context.md) only when repeated access or substantial context cost justifies cached receipts, or when isolation is requested. Missing worker support never blocks ordinary bounded reads unless isolation is mandatory.

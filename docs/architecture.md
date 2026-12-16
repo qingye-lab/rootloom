@@ -149,13 +149,17 @@ Runner helpers are deliberately small:
 
 - `process.py` — bounded subprocess execution;
 - `state.py` — bounded Git state, untracked fingerprints, and patches;
-- `baseline.py` — pre-change sensitive/state producer-consumer contract;
+- `baseline.py` — pre-change sensitive/state producer-consumer contract (current v3/v4);
+- `legacy_baseline_v2.py` — isolated frozen Baseline v2 compatibility helpers;
+- `scope.py` — task partition, dangerous-deletion checks, and enforced-behavior selection;
+- `compare.py` — post-verification evidence revalidation and sensitive drift detection;
+- `report.py` — deterministic quality-status classification and atomic bundle output;
 - `change_contract.py` — path scope and verification-claim enforcement;
 - `review_run.py` — exact review-manifest and contract-seal schemas;
 - `evidence_paths.py` — lexical no-symlink evidence path checks;
 - `strict_json.py` — duplicate-free, finite evidence JSON decoding;
 - `verification.py` — command parsing and ordered checks;
-- `intelligence.py` — advisory risk and verification planning;
+- `intelligence.py` — advisory risk and verification planning (prose heuristics stay advisory and never fail strict mechanical coverage unless bound in the contract or backed by changed paths);
 - `contracts.py` — summary/result formats;
 - `errors.py` — stable local failures.
 
@@ -183,7 +187,7 @@ decision records; Memory's decision file is only an index.
 
 Plugin installation is complete after Codex adds the plugin: Skills become available, while global guidance, command Rules, Hook policy, and setup state remain absent. Optional Personal setup manages those copied global assets only after an explicit user request. Its `install` handles first setup; `upgrade` preserves the installed capability selection, records version-only changes without redundant asset backups, backs up changed assets, and safely retires pristine targets that disappear from the catalog. Both status and upgrade validate installed paths, compare targets with installed hashes, and refuse post-install drift. Compatibility `apply` remains available. Setup is plan-first, conflict-refusing, serialized by a create-exclusive local lock, stages the complete target set and final state before publishing a transaction journal, and writes each target atomically.
 
-The copied global guidance owns semantic authorization: Standard permission persists across tasks for the non-high-risk steps of each explicit goal, while Single action and Full are one-action/current-task elevations. Static command Rules cannot carry that context, so optional `autonomy` always includes `global-policy`; the Rules reduce duplicate prompts and retain only a catastrophic recursive-deletion hard deny. This is a low-confirmation authorization mode, not deterministic command safety. See [the tiered authorization decision](decisions/2026-07-14-tiered-authorization-modes.md).
+The copied global guidance owns semantic authorization: Standard permission persists across tasks for the non-high-risk steps of each explicit goal, while Single action and Full are one-action/current-task elevations. Static command Rules cannot carry that context, so optional `autonomy` always includes `global-policy`; the Rules allow only reversible local commits and dry-run clean inspection, hard-deny catastrophic recursive deletion, and omit broad high-risk or remote prefixes so those commands defer to the host's native approval policy. See [the tiered authorization decision](decisions/2026-07-14-tiered-authorization-modes.md).
 
 This design provides staged recovery-journal replay for interrupted applies while retaining per-file atomic writes and conflict refusal. `status` remains read-only and exposes a pending journal; the next mutating setup or rollback operation resumes it. Hostile same-user replacement of lock or target paths remains outside the contract.
 
@@ -204,7 +208,7 @@ metadata, Memory, and MCP are not Agent Plugins v1 components. Package validatio
 deterministic; equivalent runtime behavior in every compatible client remains
 unverified. See [Agent Plugins portable preview](agent-plugins.md).
 
-The portable architecture is universal-first: Cursor, VS Code, GitHub Copilot, and Kiro
+The portable architecture is universal-first: Google Antigravity (`agy`), Cursor, VS Code, GitHub Copilot, and Kiro
 consume the same `portable/rootloom/` package. Their install settings remain outside the
 package. Deterministic, opt-in templates under `adapters/rootloom/` provide only the
 host-specific SessionStart event and output envelope; they vendor the same renderer and
@@ -214,7 +218,8 @@ fork the shared Skill source. Codex remains the one
 intentional native adapter because its four-Skill package, Hook, Setup, and interface
 contract exceed the portable-v1 surface.
 
-The adapter capability contract records static/synthetic status only. Live Cursor,
-VS Code, GitHub Copilot, and Kiro runtime smokes remain pending. Setup stays Codex-native,
+The adapter capability contract records live CLI smoke verification for Antigravity
+(`make antigravity-compatibility-smoke`) and static/synthetic status for the remaining
+hosts. Live Cursor, VS Code, GitHub Copilot, and Kiro runtime smokes remain pending. Setup stays Codex-native,
 Evidence runtime stays unavailable in the portable package, and permission enforcement
 stays host-owned.

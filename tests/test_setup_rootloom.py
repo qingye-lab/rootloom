@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -402,6 +404,86 @@ class SetupRootloomTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "symlinked"):
             setup.apply_plan(self.codex_home, replace_conflicts=True)
         self.assertEqual(list(outside.iterdir()), [])
+
+    def test_autonomy_profiles_default_to_autonomous_and_support_guarded_lifecycle(self) -> None:
+        catalog = setup.catalog_payload()
+        self.assertEqual(catalog["default_autonomy_profile"], "autonomous")
+        self.assertEqual(set(catalog["autonomy_profiles"]), {"autonomous", "guarded"})
+
+        installed = setup.apply_plan(
+            self.codex_home,
+            replace_conflicts=False,
+            capabilities=setup.PRESETS["guidance"],
+            operation="install",
+            autonomy_profile="guarded",
+        )
+        self.assertEqual(installed["autonomy_profile"], "guarded")
+        agents_text = (self.codex_home / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Guarded Profile", agents_text)
+        self.assertIn("**Standard**", agents_text)
+
+        status = setup.status_payload(self.codex_home)
+        self.assertEqual(status["autonomy_profile"], "guarded")
+        self.assertEqual(status["drifted_paths"], [])
+
+        # In-place profile switch without rollback must be refused
+        with self.assertRaisesRegex(RuntimeError, "autonomy profile differs"):
+            setup.apply_plan(
+                self.codex_home,
+                replace_conflicts=False,
+                capabilities=setup.PRESETS["guidance"],
+                operation="apply",
+                autonomy_profile="autonomous",
+            )
+
+        # CLI upgrade preserves guarded profile
+        upgrade_output = io.StringIO()
+        with redirect_stdout(upgrade_output):
+            exit_code = setup.main(["--codex-home", str(self.codex_home), "--json", "upgrade"])
+        self.assertEqual(exit_code, 0)
+        upgrade_payload = json.loads(upgrade_output.getvalue())
+        self.assertEqual(upgrade_payload["status"], "up_to_date")
+        self.assertEqual(upgrade_payload["autonomy_profile"], "guarded")
+        self.assertIn("Guarded Profile", (self.codex_home / "AGENTS.md").read_text(encoding="utf-8"))
+
+        # Roll back and install default autonomous profile
+        setup.rollback(self.codex_home)
+        self.assertFalse((self.codex_home / "AGENTS.md").exists())
+        default_install = setup.apply_plan(
+            self.codex_home,
+            replace_conflicts=False,
+            capabilities=setup.PRESETS["guidance"],
+            operation="install",
+        )
+        self.assertEqual(default_install["autonomy_profile"], "autonomous")
+        self.assertIn(
+            "Autonomous Profile",
+            (self.codex_home / "AGENTS.md").read_text(encoding="utf-8"),
+        )
+
+    def test_legacy_state_without_autonomy_profile_defaults_cleanly(self) -> None:
+        setup.apply_plan(
+            self.codex_home,
+            replace_conflicts=False,
+            capabilities=setup.PRESETS["guidance"],
+            operation="install",
+        )
+        state_path = self.codex_home / setup.STATE_PATH
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state.pop("autonomy_profile", None)
+        state_path.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+        status = setup.status_payload(self.codex_home)
+        self.assertEqual(status["autonomy_profile"], "autonomous")
+        self.assertEqual(status["drifted_paths"], [])
+        upgraded = setup.apply_plan(
+            self.codex_home,
+            replace_conflicts=False,
+            capabilities=setup.PRESETS["guidance"],
+            operation="upgrade",
+        )
+        self.assertEqual(upgraded["status"], "upgraded")
+        self.assertEqual(upgraded["autonomy_profile"], "autonomous")
 
 
 if __name__ == "__main__":

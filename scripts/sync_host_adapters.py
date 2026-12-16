@@ -22,6 +22,7 @@ SOURCE_LOCK = SOURCE_PLUGIN / "lib" / "rootloom_lock.py"
 DEFAULT_OUTPUT = ROOT / "adapters" / "rootloom"
 RUNTIME_ROOT = Path(".rootloom/rootloom-adapter")
 RUNTIME_SCRIPT = RUNTIME_ROOT / "seed_project_guidance.py"
+ANTIGRAVITY_RUNTIME_SCRIPT = Path("..") / RUNTIME_SCRIPT
 RUNTIME_LOCK = RUNTIME_ROOT / "rootloom_lock.py"
 TIMEOUT_SECONDS = 10
 
@@ -58,9 +59,9 @@ def _checked_source_bytes(path: Path) -> bytes:
     return path.read_bytes()
 
 
-def _command(protocol: str) -> str:
+def _command(protocol: str, *, script: Path = RUNTIME_SCRIPT) -> str:
     return (
-        f'python3 -B "{RUNTIME_SCRIPT.as_posix()}" hook '
+        f'python3 -B "{script.as_posix()}" hook '
         f"--protocol {protocol} --allow-untrusted"
     )
 
@@ -87,6 +88,13 @@ def _capability_contract() -> dict[str, object]:
                 "event": "SessionStart",
                 "protocol": "codex",
                 "config": "plugins/rootloom/hooks/hooks.json",
+            },
+            "antigravity": {
+                "runtime_status": "smoke-verified",
+                "verification": "live-cli-smoke-and-static-synthetic",
+                "event": "SessionStart",
+                "protocol": "antigravity",
+                "config": "antigravity/template/.agents/hooks.json",
             },
             "cursor": {
                 "runtime_status": "pending",
@@ -166,8 +174,20 @@ def expected_files() -> dict[Path, bytes]:
             }
         ],
     }
+    antigravity = {
+        "rootloom-session-context": {
+            "SessionStart": [
+                {
+                    "type": "command",
+                    "command": _command("antigravity", script=ANTIGRAVITY_RUNTIME_SCRIPT),
+                    "timeout": TIMEOUT_SECONDS,
+                }
+            ]
+        }
+    }
     expected = {
         Path("capabilities.json"): _json_bytes(_capability_contract()),
+        Path("antigravity/template/.agents/hooks.json"): _json_bytes(antigravity),
         Path("cursor/template/.cursor/hooks.json"): _json_bytes(cursor),
         Path("vscode-copilot/template/.github/hooks/rootloom.json"): _json_bytes(
             vscode_copilot
@@ -176,7 +196,12 @@ def expected_files() -> dict[Path, bytes]:
             kiro
         ),
     }
-    for template in ("cursor/template", "vscode-copilot/template", "kiro/template"):
+    for template in (
+        "antigravity/template",
+        "cursor/template",
+        "vscode-copilot/template",
+        "kiro/template",
+    ):
         root = Path(template)
         expected[root / RUNTIME_SCRIPT] = script
         expected[root / RUNTIME_LOCK] = lock

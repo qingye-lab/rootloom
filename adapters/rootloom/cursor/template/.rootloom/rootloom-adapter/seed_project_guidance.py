@@ -893,17 +893,138 @@ def seed(
         raise
 
 
+BACKTICK_SPAN = re.compile(r"`([^`\n]+)`")
+MAKE_CMD_REF = re.compile(r"^make\s+([A-Za-z][A-Za-z0-9_.-]*)(?:\s+.*)?$")
+JUST_CMD_REF = re.compile(r"^just\s+([A-Za-z][A-Za-z0-9_.-]*)(?:\s+.*)?$")
+JS_RUN_CMD_REF = re.compile(r"^(?:npm|pnpm|yarn|bun)\s+run\s+([A-Za-z0-9@][A-Za-z0-9@:._-]*)(?:\s+.*)?$")
+MAKE_TARGET_LINE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_.-]*(?:\s+[A-Za-z][A-Za-z0-9_.-]*)*)\s*:(?!=)"
+)
+JUST_RECIPE_LINE = re.compile(
+    r"^([A-Za-z][A-Za-z0-9_.-]*)(?:\s+(?:(?!:=)[^:\n])+)?\s*:(?!=)"
+)
+JUST_ALIAS_LINE = re.compile(r"^alias\s+([A-Za-z][A-Za-z0-9_.-]*)\s*:=")
+
+
+def _safe_repo_path_exists(base: Path, relative: str, project_root: Path) -> bool:
+    """Check whether a relative path exists inside project_root without probing outside."""
+
+    root_resolved = project_root.resolve()
+    candidate = Path(os.path.normpath(str(base.resolve() / relative)))
+    if not candidate.is_relative_to(root_resolved):
+        return False
+    if not candidate.exists():
+        return False
+    return _is_within(candidate, root_resolved)
+
+
+def _declared_manifest_commands(scope_root: Path, project_root: Path) -> dict[str, set[str] | None]:
+    """Read declared make/just/package script names without executing anything."""
+
+    roots = [scope_root]
+    if project_root != scope_root:
+        roots.append(project_root)
+
+    make_targets: set[str] | None = None
+    just_targets: set[str] | None = None
+    js_scripts: set[str] | None = None
+
+    for root in roots:
+        makefile = root / "Makefile"
+        if _safe_repo_file(makefile, project_root):
+            make_targets = make_targets or set()
+            for line in _read_text(makefile, 128 * 1024).splitlines():
+                match = MAKE_TARGET_LINE.match(line)
+                if match:
+                    make_targets.update(match.group(1).split())
+        for just_name in ("justfile", "Justfile", ".justfile"):
+            justfile = root / just_name
+            if _safe_repo_file(justfile, project_root):
+                just_targets = just_targets or set()
+                for line in _read_text(justfile, 128 * 1024).splitlines():
+                    alias_match = JUST_ALIAS_LINE.match(line)
+                    if alias_match:
+                        just_targets.add(alias_match.group(1))
+                        continue
+                    match = JUST_RECIPE_LINE.match(line)
+                    if match:
+                        just_targets.add(match.group(1))
+        package_path = root / "package.json"
+        if _safe_repo_file(package_path, project_root):
+            package = _load_json(package_path)
+            scripts = package.get("scripts")
+            if isinstance(scripts, dict):
+                js_scripts = js_scripts or set()
+                js_scripts.update(
+                    name for name in scripts if isinstance(name, str) and PACKAGE_SCRIPT_NAME.fullmatch(name)
+                )
+    return {"make": make_targets, "just": just_targets, "js": js_scripts}
+
+
+def _detect_unmanaged_drift(
+    file_path: Path, content: str
+) -> tuple[list[str], list[str]]:
+    """Statically detect stale manifest commands and missing relative path references."""
+
+    project_root = _git_root(file_path.parent)
+    if project_root is None or not _is_within(file_path, project_root):
+        return [], []
+    declared = _declared_manifest_commands(file_path.parent.resolve(), project_root)
+    stale_commands: list[str] = []
+    missing_paths: list[str] = []
+
+    for raw in BACKTICK_SPAN.findall(content):
+        span = raw.strip()
+        if not span:
+            continue
+        make_match = MAKE_CMD_REF.fullmatch(span)
+        if make_match and declared["make"] is not None:
+            target = make_match.group(1)
+            if target not in declared["make"] and span not in stale_commands:
+                stale_commands.append(span)
+            continue
+        just_match = JUST_CMD_REF.fullmatch(span)
+        if just_match and declared["just"] is not None:
+            recipe = just_match.group(1)
+            if recipe not in declared["just"] and span not in stale_commands:
+                stale_commands.append(span)
+            continue
+        js_match = JS_RUN_CMD_REF.fullmatch(span)
+        if js_match and declared["js"] is not None:
+            script_name = js_match.group(1)
+            if script_name not in declared["js"] and span not in stale_commands:
+                stale_commands.append(span)
+            continue
+        trimmed = span.rstrip("/")
+        if (
+            " " not in span
+            and "/" in trimmed
+            and not span.startswith(("/", "~", "http://", "https://", ".project-memory", ".rootloom", ".codex", "$"))
+            and not any(ch in span for ch in ("*", "<", ">", "{", "}", "|", "=", ":", "?"))
+        ):
+            if not _safe_repo_path_exists(
+                file_path.parent, span, project_root
+            ) and not _safe_repo_path_exists(project_root, span, project_root):
+                if span not in missing_paths:
+                    missing_paths.append(span)
+    return stale_commands, missing_paths
+
+
 def validate(file_path: Path) -> dict[str, Any]:
     if not file_path.is_file() or file_path.is_symlink():
         return {"valid": False, "errors": ["guidance_file_missing_or_symlinked"], "path": str(file_path)}
     content = _read_text(file_path, MAX_GUIDANCE_BYTES + 1)
     errors: list[str] = []
+    warnings: list[str] = []
+    stale_commands: list[str] = []
+    missing_paths: list[str] = []
     if len(content.encode("utf-8")) > MAX_GUIDANCE_BYTES:
         errors.append("guidance_too_large")
     if _contains_secret(content):
         errors.append("secret_like_content_detected")
     if "[TODO" in content or "[TBD" in content:
         errors.append("placeholder_content_detected")
+    is_non_project_block = False
     if MANAGED_START_PREFIX in content or MANAGED_END in content:
         start = content.find(MANAGED_START_PREFIX)
         end = content.find(MANAGED_END)
@@ -918,6 +1039,7 @@ def validate(file_path: Path) -> dict[str, Any]:
             content[start:],
         ):
             errors.append("not_project_managed_guidance")
+            is_non_project_block = True
         else:
             data = probe(file_path.parent, file_path.parent)
             if data.get("status") != "ready":
@@ -929,7 +1051,20 @@ def validate(file_path: Path) -> dict[str, Any]:
                     errors.append("managed_block_drift")
     if not re.search(r"(?m)^#\s+\S", content):
         errors.append("missing_title")
-    return {"valid": not errors, "errors": errors, "path": str(file_path)}
+    if not is_non_project_block:
+        stale_commands, missing_paths = _detect_unmanaged_drift(file_path, content)
+        if stale_commands:
+            errors.append("stale_command_reference")
+        if missing_paths:
+            warnings.append("missing_path_reference")
+    result: dict[str, Any] = {"valid": not errors, "errors": errors, "path": str(file_path)}
+    if warnings:
+        result["warnings"] = warnings
+    if stale_commands:
+        result["stale_commands"] = stale_commands
+    if missing_paths:
+        result["missing_paths"] = missing_paths
+    return result
 
 
 def temporary_project_context(
@@ -1001,6 +1136,16 @@ def _context_envelope(protocol: str, context: str) -> dict[str, Any] | str:
         return {"additionalContext": context}
     if protocol == "kiro":
         return context
+    if protocol == "antigravity":
+        return {
+            "injectSteps": [
+                {
+                    "systemMessage": {
+                        "systemMessage": context,
+                    }
+                }
+            ]
+        }
     raise ValueError(f"unsupported hook protocol: {protocol}")
 
 
@@ -1026,7 +1171,17 @@ def _hook_output(
     permission_mode = str(
         event.get("permission_mode", event.get("permissionMode", ""))
     )
-    cwd = Path(str(event.get("cwd") or os.getcwd())).expanduser()
+    raw_cwd = event.get("cwd")
+    if not raw_cwd:
+        workspace_paths = event.get("workspacePaths")
+        if (
+            isinstance(workspace_paths, list)
+            and workspace_paths
+            and isinstance(workspace_paths[0], str)
+            and workspace_paths[0]
+        ):
+            raw_cwd = workspace_paths[0]
+    cwd = Path(str(raw_cwd or os.getcwd())).expanduser()
     if source == "compact" or permission_mode == "plan":
         return None
     trust_override = allow_untrusted or os.environ.get("ROOTLOOM_ALLOW_UNTRUSTED") == "1"
@@ -1086,7 +1241,7 @@ def main(argv: list[str] | None = None) -> int:
     hook_parser = subparsers.add_parser("hook", help="Handle a SessionStart hook event")
     hook_parser.add_argument(
         "--protocol",
-        choices=("codex", "cursor", "copilot", "kiro", "vscode", "auto"),
+        choices=("codex", "cursor", "copilot", "kiro", "vscode", "antigravity", "auto"),
         default="codex",
     )
     hook_parser.add_argument("--allow-untrusted", action="store_true")

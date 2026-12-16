@@ -15,22 +15,29 @@ python3 <skill-dir>/scripts/setup_rootloom.py list-components
 
 | Preset | Result |
 | --- | --- |
-| `skills-only` | Plugin Skills only; the project-guidance Hook is disabled |
-| `guidance` | Global working agreement plus read-only project-context Hook |
-| `personal` | Guidance plus optional Autonomy; recommended and default |
+| `skills-only` | Plugin Skills only; the project-guidance Hook is disabled (lowest-friction default) |
+| `guidance` | Global working agreement plus read-only project-context Hook (recommended optional global preset) |
+| `personal` | Guidance plus hardened command Rules (catastrophic deletion hard deny + reversible local commit/dry-run) |
 
 Exact capabilities are `global-policy`, `project-context`, and `autonomy`.
 `autonomy` always includes `global-policy` because the Rules intentionally defer authorization mode and scope to that guidance. Legacy `engineering` and `command-safety` inputs remain compatibility aliases but are not recommended names.
+
+Global guidance also supports two `--autonomy-profile` tiers:
+
+| Autonomy profile | Behavior |
+| --- | --- |
+| `autonomous` *(default)* | Honors the host's active full-authority/auto mode end-to-end without redundant chat interruptions; pauses only for unrequested production destruction, paid spend, shared default-branch force-push, credential exposure, or material ambiguity. |
+| `guarded` | Conservative conversational `Standard` / `Single action` / `Full` prompts before high-risk, remote, or destructive actions. |
 
 ## Optional global layer
 
 `codex plugin add rootloom@rootloom` completes the plugin installation. It exposes Rootloom Skills without writing global guidance, command Rules, setup state, or review gates. Stop there for the lowest-cost experience.
 
-Only when the user explicitly wants cross-project guidance, the project-guidance Hook, or command Rules, inspect and install an optional preset:
+Only when the user explicitly wants cross-project guidance, the project-guidance Hook, or command Rules, inspect and install an optional preset (pass `--autonomy-profile guarded` only when conservative chat confirmations are desired):
 
 ```bash
-python3 <skill-dir>/scripts/setup_rootloom.py plan --preset personal
-python3 <skill-dir>/scripts/setup_rootloom.py install --preset personal
+python3 <skill-dir>/scripts/setup_rootloom.py plan --preset guidance
+python3 <skill-dir>/scripts/setup_rootloom.py install --preset guidance
 python3 <skill-dir>/scripts/setup_rootloom.py status
 ```
 
@@ -58,14 +65,11 @@ replace authorization.
 
 When `autonomy` is selected, run `codex execpolicy check` for at least:
 
-- routine and high-risk commands represented in the Rules → allow, because static argv Rules cannot carry authorization-mode state;
-- catastrophic recursive deletion of root, home, the current directory, or its parent → forbidden.
+- reversible local commands (`git commit`, `git clean --dry-run`) → `allow`;
+- high-risk, destructive, remote-publication, and infrastructure commands (`git push`, `git push --force`, `git reset --hard`, `git clean -fdx`, `gh release delete`, `terraform destroy`, `kubectl delete`) → unmatched (`decision: null`), deferring to host approval policy;
+- catastrophic recursive deletion of root, home, the current directory, or its parent → `forbidden`.
 
-The global working agreement owns authorization. Standard covers non-high-risk steps of
-explicit goals across tasks; Single action covers the exact displayed action once; Full
-is limited to the current task and scope and is never inferred. Request only missing
-specific approval after preparing the action. Rules avoid duplicating that semantic
-decision and do not grant authority. Other active Rules and platform policy remain binding.
+The global working agreement owns conversational authorization scope, while the host's native approval policy and sandbox remain the real permission boundary for high-risk and remote actions. Rules never statically pre-allow high-risk or remote commands and never grant authority. Other active Rules and platform policy remain binding.
 
 Start a new Codex task after setup or plugin update so assets and Hooks are rediscovered.
 

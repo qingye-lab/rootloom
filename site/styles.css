@@ -19,7 +19,6 @@
   --font-sans: "Avenir Next", Avenir, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --font-mono: "SFMono-Regular", "Cascadia Code", Consolas, monospace;
   --seal-bg: #b8432f;
-  --seal-bg-dark: #c9543e;
   --seal-ink: #f7f3eb;
   --seal-border-warm: color-mix(in srgb, var(--seal-bg) 44%, var(--rule));
   --seal-tint: color-mix(in srgb, var(--seal-bg) 5%, var(--canvas));

@@ -133,7 +133,7 @@ updates, permissions, and client UX remain client-owned parts of the Agent Plugi
 Working Draft, so use the target client's own flow and select `portable/rootloom/` as
 the plugin root.
 
-Cursor, VS Code, GitHub Copilot CLI, and Kiro use this same package without platform
+Google Antigravity (`agy`), Cursor, VS Code, GitHub Copilot CLI, and Kiro use this same package without platform
 manifests or duplicated Skills; only their loader configuration differs. Copilot cloud
 still needs a published, resolvable marketplace entry, which Rootloom does not yet
 provide. Codex keeps its native package because its managed Hook, Setup, and interface
@@ -151,11 +151,14 @@ packages into the same client because duplicate-Skill precedence is not standard
 Repository checks prove package shape, containment, Agent Skills metadata, relative
 References, and synchronization with the native source. A disposable Codex CLI smoke
 also proves that Codex can install an isolated package whose Skill surface contains exactly
-those three directories and a self-contained helper. Static and synthetic tests also
+those three directories and a self-contained helper, and a live Antigravity CLI smoke
+(`make antigravity-compatibility-smoke`) verifies Skill discovery, the read-only
+`SessionStart` adapter, read-only Review, scoped Change, fail-closed Evidence Mode, and clean
+removal on `agy`. Static and synthetic tests also
 exercise opt-in host adapter envelopes, but do not prove runtime discovery, activation, or
 identical behavior in Cursor, VS Code, GitHub Copilot, Kiro, or every other compatible
 client. See
-[Agent Plugins portable preview](docs/agent-plugins.md) for exact Cursor, VS Code,
+[Agent Plugins portable preview](docs/agent-plugins.md) for exact Antigravity, Cursor, VS Code,
 Copilot, and Kiro loading instructions, runtime smoke gates, migration, and rollback.
 
 ## Choose the workflow that matches the task
@@ -269,7 +272,7 @@ Repository state is accepted only after **two consecutive bounded captures** agr
 
 `--reviewable-path` is an intake-only declaration for exact eligible files. It rejects ignored files, symlinks, hardlinks, ambiguous duplicates, strong secret material, and Git entries marked `assume-unchanged` or `skip-worktree`. The summary's `reviewability_policy` reports exact paths and `policy_provenance`; historical declarations that no longer meet current policy return `reintake-required` before content is read.
 
-Evidence and bundle paths must be outside both the repository worktree and the resolved Git common directory. Optional authorization modes are Single action, Standard, and Full: Standard is **Persistent across tasks**, but every task still needs an explicit goal and resolved scope; **Full is never inferred**. The Archived Assurance Edition remains available at `codex/enterprise-assurance` without an active maintenance promise.
+Evidence and bundle paths must be outside both the repository worktree and the resolved Git common directory. Optional global guidance defaults to the host-first `autonomous` profile (continuous execution in full-authority hosts, pausing only for unrequested production, spend, shared default-branch force-push, or credential risks); teams or supervised workflows can opt into `--autonomy-profile guarded`, where authorization modes are Single action, Standard, and Full: Standard is **Persistent across tasks**, but every task still needs an explicit goal and resolved scope; **Full is never inferred**. The Archived Assurance Edition remains available at `codex/enterprise-assurance` without an active maintenance promise.
 
 </details>
 
@@ -283,7 +286,7 @@ If you want Rootloom's working agreement across projects, ask for the optional s
 
 ```text
 $setup-rootloom
-Show me the personal preset plan, then install it if there are no conflicts.
+Show me the guidance preset plan, then install it if there are no conflicts.
 ```
 
 Setup is plan-first, backup-backed, conflict-refusing, and reversible within its documented limits. It does not change your model, reasoning effort, sandbox, approval policy, providers, MCP servers, plugins, or apps. See [Setup, update, and rollback](docs/setup.md).
@@ -341,10 +344,6 @@ and never overrides current source, tests, schemas, or runtime evidence.
 - [Migrate from Rootloom 4.0 to 4.1](docs/migration-4.1.md)
 - [Contributing](CONTRIBUTING.md)
 
-## Website telemetry
-
-The public GitHub Pages site loads the official VibeLoft browser runtime once from the global `index.html`. Rootloom does not install a telemetry package, send manual page views, contact Supabase from the browser, or configure an alternate collector. The runtime owns its random first-party device ID, coarse environment digest, GPC/DNT handling, navigation coverage, retry behavior, and failure isolation. Because the published runtime is obfuscated, the release gate pins the exact SHA-256 of a request-blocked browser-reviewed build and fails closed on any upstream change. See the accepted [website telemetry decision](docs/decisions/2026-07-17-vibeloft-web-telemetry.md) for the exact boundary, review procedure, and rollback.
-
 ## Development
 
 ```bash
@@ -353,7 +352,6 @@ make validate
 make test
 make check
 make compatibility-smoke
-make telemetry-check
 
 # Preview the website at http://localhost:8000
 python3 -m http.server 8000

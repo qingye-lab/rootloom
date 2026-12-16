@@ -99,22 +99,29 @@ def add_signal(
     risk: str,
     reason: str,
     paths: list[str] | None = None,
+    basis: str = "path",
 ) -> None:
     candidate = {
         "id": signal_id,
         "risk": risk,
         "minimum_tier": TIER_FOR_RISK[risk],
+        "basis": basis,
         "reason": reason,
         "paths": sorted(set(paths or []))[:MAX_SIGNAL_PATHS],
         "paths_truncated": len(set(paths or [])) > MAX_SIGNAL_PATHS,
     }
     existing = signals.get(signal_id)
     if existing is None or RISK_ORDER[risk] > RISK_ORDER[existing["risk"]]:
+        if existing is not None and existing.get("basis") == "path":
+            candidate["basis"] = "path"
         signals[signal_id] = candidate
-    elif paths:
-        combined = sorted(set(existing["paths"]) | set(paths))
-        existing["paths"] = combined[:MAX_SIGNAL_PATHS]
-        existing["paths_truncated"] = existing["paths_truncated"] or len(combined) > MAX_SIGNAL_PATHS
+    else:
+        if basis == "path":
+            existing["basis"] = "path"
+        if paths:
+            combined = sorted(set(existing["paths"]) | set(paths))
+            existing["paths"] = combined[:MAX_SIGNAL_PATHS]
+            existing["paths_truncated"] = existing["paths_truncated"] or len(combined) > MAX_SIGNAL_PATHS
 
 
 def change_paths(
@@ -130,6 +137,40 @@ def change_paths(
     for raw in anticipated_paths:
         operations.setdefault(normalized_path(raw), "planned")
     return sorted(operations), operations
+
+
+NEGATION_CLAUSE = re.compile(
+    r"(?:^|\b)(?:without|excluding|except|instead\s+of|rather\s+than|not\s+(?:involving|touching|changing|affecting|retaining|adding)|does\s+not\s+(?:involve|touch|change|affect)|no\s+(?:auth|authentication|authorization|payment|billing|migration|compatibility|database|schema))|"
+    r"(?:不涉及|不包含|不影响|不修改|不需要|不保留|并非|而不是|而非)",
+    re.IGNORECASE,
+)
+POST_NEGATION_CLAUSE = re.compile(r"无关")
+REGENERABLE_INTERNAL_TASK = re.compile(
+    r"(?:\bregenerable\b|\bcan\s+be\s+regenerated\b|\bcurrent-only\b|可再生|可重新生成)",
+    re.IGNORECASE,
+)
+
+
+def strip_negated_clauses(text: str) -> str:
+    kept: list[str] = []
+    for clause in re.split(r"[,;.\n，；。]+", text):
+        stripped = clause.strip()
+        if not stripped:
+            continue
+        if POST_NEGATION_CLAUSE.search(stripped):
+            continue
+        match = NEGATION_CLAUSE.search(stripped)
+        if match is not None:
+            prefix = stripped[: match.start()].strip()
+            if prefix:
+                kept.append(prefix)
+            continue
+        kept.append(stripped)
+    return "\n".join(kept)
+
+
+def is_regenerable_internal_task(text: str) -> bool:
+    return bool(REGENERABLE_INTERNAL_TASK.search(text))
 
 
 def semantic_match(text: str, english: set[str], localized: tuple[str, ...]) -> bool:
@@ -217,83 +258,109 @@ def verification_plan(
     risk: str,
     allow_repository_reads: bool,
 ) -> dict[str, Any]:
-    signal_ids = {signal["id"] for signal in signals}
+    signal_map = {signal["id"]: signal for signal in signals}
+    signal_ids = set(signal_map)
     behaviors: list[dict[str, str]] = []
 
-    def require(item_id: str, behavior: str, reason: str) -> None:
+    def basis_for(*ids: str) -> str:
+        return (
+            "path"
+            if any(
+                signal_map.get(sig, {}).get("basis", "path") == "path"
+                for sig in ids
+                if sig in signal_map
+            )
+            else "heuristic-text"
+        )
+
+    def require(item_id: str, behavior: str, reason: str, *, basis: str = "mechanical") -> None:
         if any(item["id"] == item_id for item in behaviors):
             return
-        behaviors.append({"id": item_id, "behavior": behavior, "reason": reason})
+        behaviors.append(
+            {"id": item_id, "behavior": behavior, "reason": reason, "basis": basis}
+        )
 
     if product_scope:
         require(
             "primary-behavior",
             "Exercise the user-visible or caller-visible behavior changed by this patch.",
             "A passing helper test does not prove the primary behavior.",
+            basis="mechanical",
         )
         require(
             "owning-invariant",
             "Prove the invariant at the module or contract that owns the changed behavior.",
             "This distinguishes an owning fix from symptom suppression.",
+            basis="mechanical",
         )
         require(
             "adjacent-path",
             "Exercise one negative, failure, rollback, or alternate path next to the change.",
             "Adjacent coverage challenges the strongest nearby counterexample.",
+            basis="mechanical",
         )
     elif has_paths:
         require(
             "documentation-contract",
             "Validate local links, examples, synchronized translations, and rendered assets affected by the change.",
             "Documentation-only changes fail through broken public instructions or assets.",
+            basis="mechanical",
         )
     else:
         require(
             "scope-needed",
             "Locate the owning paths and consumers before selecting implementation verification.",
             "Task text alone cannot identify the executable verification boundary.",
+            basis="mechanical",
         )
     if signal_ids & {"authentication", "security"}:
         require(
             "auth-boundaries",
             "Verify success, invalid/expired credential, and unauthorized/insufficient-permission paths.",
             "Authentication and authorization regress at boundary conditions.",
+            basis=basis_for("authentication", "security"),
         )
     if signal_ids & {"persistence", "migration"}:
         require(
             "data-compatibility",
             "Verify existing data, forward change, partial failure, and rollback or compensating repair.",
             "Persisted-state changes must account for old/new coexistence.",
+            basis=basis_for("persistence", "migration"),
         )
     if "money" in signal_ids:
         require(
             "financial-boundaries",
             "Verify rounding, idempotency, duplicate delivery, and failure/retry behavior.",
             "Money paths amplify small consistency errors.",
+            basis=basis_for("money"),
         )
     if signal_ids & {"concurrency", "state-machine"}:
         require(
             "ordering-and-races",
             "Verify competing orderings, repeated transitions, cancellation, and cleanup.",
             "Happy-path tests rarely expose race or state-transition defects.",
+            basis=basis_for("concurrency", "state-machine"),
         )
     if "infrastructure" in signal_ids:
         require(
             "deployment-contract",
             "Validate configuration syntax, least privilege, rollout, failure detection, and rollback.",
             "Infrastructure changes affect execution outside the local process.",
+            basis=basis_for("infrastructure"),
         )
     if "public-contract" in signal_ids:
         require(
             "consumer-compatibility",
             "Verify current consumers plus one old/new or omitted/invalid input compatibility path.",
             "Public contracts fail at consumer boundaries, not only at the producer.",
+            basis=basis_for("public-contract"),
         )
     if "destructive-change" in signal_ids:
         require(
             "destructive-effect",
             "Verify the exact deletion/rename set, dependent references, and a recovery or revert path.",
             "Destructive changes can pass tests while losing required state or assets.",
+            basis=basis_for("destructive-change"),
         )
     return {
         "status": "suggested-not-executed",
@@ -544,9 +611,11 @@ def analyze_change(
         )
 
     patch_text, patch_text_truncated = changed_patch_text(tracked_patch, product_paths)
-    semantic_text = f"{task}\n{patch_text}" if product_paths or not paths else ""
+    affirmative_task = strip_negated_clauses(task)
+    regenerable_internal = is_regenerable_internal_task(task)
+    semantic_text = f"{affirmative_task}\n{patch_text}" if product_paths or not paths else ""
     if product_paths and semantic_match(
-        task,
+        affirmative_task,
         {"bug", "defect", "fix", "regression", "repair"},
         ("修复", "缺陷", "回归", "故障"),
     ):
@@ -556,6 +625,7 @@ def analyze_change(
             risk="medium",
             reason="The task describes a behavioral defect repair requiring root-cause alignment.",
             paths=product_paths,
+            basis="heuristic-text",
         )
     if not paths and semantic_match(
         semantic_text,
@@ -567,6 +637,7 @@ def analyze_change(
             "behavioral-task",
             risk="medium",
             reason="The task describes a behavioral implementation or defect before paths are known.",
+            basis="heuristic-text",
         )
     if semantic_match(semantic_text, {"concurrency", "concurrent", "race", "deadlock", "mutex", "lock"}, ("并发", "竞态", "死锁")):
         add_signal(
@@ -575,6 +646,7 @@ def analyze_change(
             risk="high",
             reason="Task or tracked patch contains concurrency, race, or lock semantics.",
             paths=signal_paths,
+            basis="heuristic-text",
         )
     if semantic_match(semantic_text, {"state-machine", "state_machine", "transition", "lifecycle"}, ("状态机", "状态转换", "生命周期")):
         add_signal(
@@ -583,6 +655,7 @@ def analyze_change(
             risk="high",
             reason="State-machine or lifecycle transitions are in scope.",
             paths=signal_paths,
+            basis="heuristic-text",
         )
     if semantic_match(
         semantic_text,
@@ -605,14 +678,20 @@ def analyze_change(
             risk="high",
             reason="Task or tracked patch contains authentication or authorization semantics.",
             paths=signal_paths,
+            basis="heuristic-text",
         )
-    if semantic_match(semantic_text, {"migration", "database", "schema", "persisted"}, ("迁移", "数据库", "持久化", "数据结构")):
+    if not regenerable_internal and semantic_match(
+        semantic_text,
+        {"migration", "database", "schema", "persisted"},
+        ("迁移", "数据库", "持久化", "数据结构"),
+    ):
         add_signal(
             signals,
             "persistence",
             risk="high",
             reason="Task or tracked patch contains persisted-data or migration semantics.",
             paths=signal_paths,
+            basis="heuristic-text",
         )
     if semantic_match(
         semantic_text,
@@ -625,6 +704,7 @@ def analyze_change(
             risk="high",
             reason="Task or tracked patch contains public API, CLI, or contract semantics.",
             paths=signal_paths,
+            basis="heuristic-text",
         )
     if semantic_match(semantic_text, {"payment", "billing", "invoice", "money", "price"}, ("支付", "账单", "金额", "价格")):
         add_signal(
@@ -633,6 +713,7 @@ def analyze_change(
             risk="high",
             reason="Task or tracked patch contains money or billing semantics.",
             paths=signal_paths,
+            basis="heuristic-text",
         )
 
     ordered_signals = sorted(
@@ -640,6 +721,15 @@ def analyze_change(
     )
     detected_risk = max(
         (item["risk"] for item in ordered_signals),
+        key=lambda value: RISK_ORDER[value],
+        default="low",
+    )
+    mechanical_risk = max(
+        (
+            item["risk"]
+            for item in ordered_signals
+            if item.get("basis", "path") == "path"
+        ),
         key=lambda value: RISK_ORDER[value],
         default="low",
     )
@@ -655,9 +745,11 @@ def analyze_change(
         "advisory": True,
         "changed_paths": paths,
         "detected_risk": detected_risk,
+        "mechanical_risk": mechanical_risk,
         "declared_risk": declared_risk,
         "effective_risk": effective_risk,
         "minimum_tier": TIER_FOR_RISK[detected_risk],
+        "mechanical_minimum_tier": TIER_FOR_RISK[mechanical_risk],
         "risk_was_raised": risk_was_raised,
         "confidence": confidence,
         "input_bounds": {

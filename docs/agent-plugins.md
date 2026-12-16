@@ -24,13 +24,14 @@ Rootloom packages into the same client; the standard does not define duplicate-S
 ## One package, host-specific loaders
 
 Rootloom uses the standard package without a Cursor manifest, VS Code extension, Copilot
-manifest, or Kiro legacy `POWER.md`. Cursor, VS Code, GitHub Copilot, and Kiro all document
-root `plugin.json` Agent Plugins support. The three Skills remain identical across
-hosts. Optional consumer-repository templates under `adapters/rootloom/` provide only
-the lifecycle envelope that Agent Plugins v1 does not standardize.
+manifest, Antigravity fork, or Kiro legacy `POWER.md`. Google Antigravity (`agy`), Cursor,
+VS Code, GitHub Copilot, and Kiro all document root `plugin.json` Agent Plugins support. The
+three Skills remain identical across hosts. Optional consumer-repository templates under
+`adapters/rootloom/` provide only the lifecycle envelope that Agent Plugins v1 does not standardize.
 
 | Host | Package | Current entry point | Runtime evidence |
 | --- | --- | --- | --- |
+| Google Antigravity (`agy`) | `portable/rootloom/` unchanged | `.agents/plugins/rootloom` or `~/.gemini/config/plugins/rootloom` | Live CLI smoke verified (`agy 1.5.31`, `make antigravity-compatibility-smoke`); IDE/App GUI not separately smoked |
 | Cursor IDE | `portable/rootloom/` unchanged | Local plugin directory | Official loader documented; Rootloom runtime smoke pending |
 | VS Code | `portable/rootloom/` unchanged | `chat.pluginLocations` | Official loader documented; Rootloom runtime smoke pending |
 | GitHub Copilot CLI | `portable/rootloom/` unchanged | `--plugin-dir` or `plugin install` | Official loader documented; Rootloom runtime smoke pending |
@@ -44,16 +45,19 @@ must not change the portable Skills for every other host.
 
 ### Optional read-only SessionStart adapters
 
-`adapters/rootloom/` contains non-installing templates for Cursor, a shared VS
-Code/GitHub Copilot hook file, and Kiro. Each invokes the same vendored Project Guidance
+`adapters/rootloom/` contains non-installing templates for Google Antigravity (`.agents/hooks.json`),
+Cursor, a shared VS Code/GitHub Copilot hook file, and Kiro. Each invokes the same vendored Project Guidance
 renderer, permits read-only inspection of the selected repository, caps the complete
 advisory context at 4 KiB, and never creates or updates `AGENTS.md`. The templates add
 no tool gates, permissions, Rules, MCP servers, or automatic setup.
+The Antigravity template emits strict protojson `injectSteps` (`systemMessage.systemMessage`)
+and resolves `../.rootloom/rootloom-adapter/seed_project_guidance.py` because Antigravity runs
+`.agents/hooks.json` handlers with `.agents/` as the process working directory.
 The shared `.github/hooks/rootloom.json` carries the required exact integer
 `"version": 1`; malformed input and host-incompatible diagnostics go only to stderr,
 never into agent context.
 
-Before copying a template, inspect existing `.cursor/`, `.github/hooks/`, `.kiro/hooks/`,
+Before copying a template, inspect existing `.agents/hooks.json`, `.cursor/`, `.github/hooks/`, `.kiro/hooks/`,
 and `.rootloom/rootloom-adapter/` paths. Resolve any owner or command conflict instead
 of overwriting it. Copy the contents of exactly one applicable `template/` directory
 into the consumer repository root. To remove it, delete only the exact Rootloom hook
@@ -61,8 +65,33 @@ JSON and the two files under `.rootloom/rootloom-adapter/`, after confirming the
 match the template and are not shared. Start a new agent session afterward.
 
 Static schema, source-equality, path-with-spaces, malformed-input, and synthetic
-envelope checks pass in this repository. Live Cursor, VS Code, Copilot, and Kiro
-runtime smokes remain pending; these templates are not a runtime-parity claim.
+envelope checks pass in this repository, and the Antigravity CLI adapter passes the
+live `make antigravity-compatibility-smoke` suite. Live Cursor, VS Code, Copilot, and Kiro
+runtime smokes remain pending; those templates are not a runtime-parity claim.
+
+### Google Antigravity (`agy`)
+
+Clone this repository, then copy or link `portable/rootloom/` unchanged into either the
+repository workspace plugin folder or your machine-global Antigravity plugins folder:
+
+```bash
+# Workspace-scoped (project only)
+mkdir -p .agents/plugins
+ln -s "/absolute/path/to/rootloom/portable/rootloom" .agents/plugins/rootloom
+
+# Or machine-global
+mkdir -p ~/.gemini/config/plugins
+ln -s "/absolute/path/to/rootloom/portable/rootloom" ~/.gemini/config/plugins/rootloom
+```
+
+Manage enablement with `agy plugin list`, `agy plugin disable rootloom`, and
+`agy plugin enable rootloom`. To also inject the bounded 4 KiB read-only `SessionStart`
+context, copy `adapters/rootloom/antigravity/template/` into the consumer repository root
+after checking for an existing `.agents/hooks.json`. To remove both, unlink or delete the
+exact plugin path, remove `.agents/hooks.json` (only if not shared) and
+`.rootloom/rootloom-adapter/`, and start a fresh session. Verify locally with
+`make antigravity-compatibility-smoke`. Setup, `~/.codex` command Rules, and plugin-wide
+Evidence Mode remain Codex-native only.
 
 ### Cursor IDE
 
@@ -112,7 +141,7 @@ subdirectory:
 copilot --plugin-dir "$PWD/portable/rootloom" \
   -p "Use operating-code-review to review this repository without editing files."
 copilot plugin install "$PWD/portable/rootloom"
-copilot plugin install liyanqing90/rootloom:portable/rootloom
+copilot plugin install qingye-lab/rootloom:portable/rootloom
 ```
 
 Use `copilot plugin list`, `copilot plugin update rootloom`, `copilot plugin disable

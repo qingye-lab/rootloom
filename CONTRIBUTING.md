@@ -18,7 +18,7 @@ Security vulnerabilities must follow [SECURITY.md](SECURITY.md), not the public 
 Requirements: Git, Python 3.11+, and `make`.
 
 ```bash
-git clone https://github.com/liyanqing90/rootloom.git
+git clone https://github.com/qingye-lab/rootloom.git
 cd rootloom
 make validate
 ```
@@ -121,9 +121,15 @@ CI. Renames include both their source and destination components; execution prin
 command before starting it and stops at the first failed check.
 
 CI runs complete affected modules in the primary pull-request lane and one canonical full
-suite on `main`. Additional Python and macOS/Windows lanes repeat only named compatibility
-cases in `scripts/impact_tests.py::COMPATIBILITY_TESTS`, filtered by affected component.
-Each entry documents a runtime or OS risk: file modes and recovery, links and path spelling,
+suite on `main`. The `scope` job performs the sole full-history (`fetch-depth: 0`) diff and
+passes selected groups to shallow downstream jobs, which shard `unittest` across parallel
+standard-library workers (`--jobs auto`). Additional Python and platform lanes repeat only
+named compatibility cases in `scripts/impact_tests.py::COMPATIBILITY_TESTS`, filtered by
+affected component: pull requests verify `ubuntu-latest` (Python 3.11 and 3.14) plus
+`windows-latest` without waiting on macOS runner queues, while `main` pushes and weekly or
+manual runs include both `macos-latest` and `windows-latest`. A final `ci-ok` job aggregates
+all executed and intentionally skipped lanes into one branch-protection check.
+Each compatibility entry documents a runtime or OS risk: file modes and recovery, links and path spelling,
 locking, subprocess handling, packaged shell commands, or standard-library parsing.
 Pure policy/schema assertions stay in the primary lane. Unknown paths or shared selection
 changes run the full primary suite plus all named compatibility cases. The validator

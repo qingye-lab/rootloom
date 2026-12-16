@@ -134,13 +134,17 @@ Runner 辅助模块保持小型：
 
 - `process.py`：有界子进程；
 - `state.py`：有界 Git 状态、untracked 指纹与 patch；
-- `baseline.py`：修改前敏感/状态生产者—消费者契约；
+- `baseline.py`：修改前敏感/状态生产者—消费者契约（现役 v3/v4）；
+- `legacy_baseline_v2.py`：隔离的历史 Baseline v2 兼容读取逻辑；
+- `scope.py`：任务分区、危险删除检查与严格覆盖行为筛选；
+- `compare.py`：验证后证据字节复检与敏感漂移对比；
+- `report.py`：确定性质量状态分类与原子 Bundle 输出；
 - `change_contract.py`：路径范围与验证 claim 门禁；
 - `review_run.py`：Review Manifest 与 Contract Seal 的精确 Schema；
 - `evidence_paths.py`：证据路径的词法无 Symlink 检查；
 - `strict_json.py`：拒绝重复 Key 且只接受有限数值的 Evidence JSON Decoder；
 - `verification.py`：命令解析与顺序检查；
-- `intelligence.py`：建议式风险与验证规划；
+- `intelligence.py`：建议式风险与验证规划（纯文本启发式信号保持建议性质，除非合同显式绑定或存在变更路径证据，否则不触发严格机械覆盖失败）；
 - `contracts.py`：摘要/结果格式；
 - `errors.py`：稳定本地失败。
 
@@ -165,7 +169,7 @@ Memory Reader，Analyzer/Finalizer 也不暴露 Memory Flag。接受后的持久
 
 Codex 添加插件后安装即完成：Skills 可用，但全局指导、命令 Rules、Hook 策略与 setup 状态仍不存在。只有用户明确要求时，可选 Personal setup 才管理这些复制的全局资产。其 `install` 负责首次 setup；`upgrade` 保持已安装 capability，只有版本变化时不创建多余资产备份，资产变化时先备份，并安全退役已从新版目录移除且未漂移的目标。`status` 与 `upgrade` 都会校验已安装路径、对照已安装 Hash 并拒绝安装后漂移。兼容命令 `apply` 继续保留。setup 先计划、拒绝冲突、使用 create-exclusive 普通锁串行，在发布事务日志前暂存完整目标集合和最终状态，并逐目标原子写入。
 
-复制后的全局指导负责语义授权：普通权限跨任务持久，覆盖每个明确目标的非高危步骤；本条命令与所有权限分别是单动作和当前任务的提升。静态命令规则无法携带这些上下文，因此可选 `autonomy` 总会包含 `global-policy`；命令规则只减少重复弹窗，并保留灾难性递归删除的硬拒绝。这是低确认授权模式，不是确定性命令安全系统。详见[分级授权决策](decisions/2026-07-14-tiered-authorization-modes.md)。
+复制后的全局指导负责语义授权：普通权限跨任务持久，覆盖每个明确目标的非高危步骤；本条命令与所有权限分别是单动作和当前任务的提升。静态命令规则无法携带这些上下文，因此可选 `autonomy` 总会包含 `global-policy`；命令规则只允许可逆本地 `git commit` 与只读 `git clean --dry-run`，保留灾难性递归删除的硬拒绝，并省略宽泛的高危与远程前缀，使这些命令交还宿主原生审批策略。详见[分级授权决策](decisions/2026-07-14-tiered-authorization-modes.md)。
 
 该设计为中断的 apply 提供暂存恢复日志重放，同时保留逐文件原子写入和冲突拒绝。`status` 保持只读并暴露待处理日志；下一个会写入的 setup 或 rollback 操作会恢复它。敌对同用户进程替换锁或目标路径仍不在契约范围内。
 
@@ -184,13 +188,14 @@ Governed 推理，但预览不包含插件级 Evidence 子系统，因此 Eviden
 Memory 与 MCP 不是 Agent Plugins v1 组件。包校验保持离线、确定性；所有兼容客户端中的等价
 运行行为仍未得到验证。参见 [Agent Plugins 可移植预览](agent-plugins.zh-CN.md)。
 
-可移植架构坚持通用优先：Cursor、VS Code、GitHub Copilot 与 Kiro 共同消费同一份
+可移植架构坚持通用优先：Google Antigravity（`agy`）、Cursor、VS Code、GitHub Copilot 与 Kiro 共同消费同一份
 `portable/rootloom/` 包。各客户端的安装设置留在包外。`adapters/rootloom/` 下确定性、
 可选的模板只提供 Host 专用 SessionStart Event 与输出 Envelope，并逐字节复制同一 Renderer
 和锁。只有 Agent Plugins 规范确实无法表达某项行为时，才允许增加平台 Extension 或 Adapter；它必须是
 增量层，且不能分叉共享 Skill Source。Codex 是唯一有意保留的原生 Adapter，因为它的
 四 Skill 包、Hook、Setup 与界面合同超出了 Portable v1 Surface。
 
-Adapter 能力合同只记录静态/合成状态；Cursor、VS Code、GitHub Copilot 与 Kiro 的真实
+Adapter 能力合同对 Antigravity 记录实机 CLI 冒烟状态（`make antigravity-compatibility-smoke`），
+对其余 Host 仅记录静态/合成状态；Cursor、VS Code、GitHub Copilot 与 Kiro 的真实
 运行冒烟仍待完成。Setup 保持 Codex 原生，Evidence Runtime 在可移植包中仍不可用，
 权限执行仍由 Host 拥有。

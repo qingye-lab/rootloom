@@ -1,6 +1,6 @@
 const copyValues = {
-  install: "codex plugin marketplace add liyanqing90/rootloom\ncodex plugin add rootloom@rootloom",
-  marketplace: "codex plugin marketplace add liyanqing90/rootloom",
+  install: "codex plugin marketplace add qingye-lab/rootloom\ncodex plugin add rootloom@rootloom",
+  marketplace: "codex plugin marketplace add qingye-lab/rootloom",
   plugin: "codex plugin add rootloom@rootloom",
 };
 
@@ -280,7 +280,7 @@ function setLocalizedText(language) {
   document.querySelectorAll("[data-doc]").forEach((link) => {
     const slug = link.dataset.doc;
     const suffix = language === "zh" ? ".zh-CN.md" : ".md";
-    link.href = `https://github.com/liyanqing90/rootloom/blob/main/docs/${slug}${suffix}`;
+    link.href = `https://github.com/qingye-lab/rootloom/blob/main/docs/${slug}${suffix}`;
   });
 
   languageToggle.textContent = language === "zh" ? "EN" : "中文";
