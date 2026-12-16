@@ -21,14 +21,15 @@ Agent Plugins 1.0.0 当前仍是 Working Draft。规范定义包加载与组件�
 
 ## 一份通用包，不同加载入口
 
-Rootloom 不为 Cursor、VS Code、Copilot 或 Kiro 复制 Skills，也不增加 Cursor Manifest、
-VS Code Extension、Copilot Manifest 或旧版 Kiro `POWER.md`。这四个平台都已记录对根
-`plugin.json` Agent Plugins 的支持。三项 Skills 在各 Host 保持一致；只有 Agent
-Plugins v1 尚未标准化的生命周期 Envelope 才由 `adapters/rootloom/` 下的可选消费者
-仓库模板提供。
+Rootloom 不为 Google Antigravity（`agy`）、Cursor、VS Code、Copilot 或 Kiro 复制 Skills，
+也不增加 Cursor Manifest、VS Code Extension、Copilot Manifest、Antigravity 分叉或旧版
+Kiro `POWER.md`。这些平台都已记录对根 `plugin.json` Agent Plugins 的支持。三项 Skills 在各
+Host 保持一致；只有 Agent Plugins v1 尚未标准化的生命周期 Envelope 才由 `adapters/rootloom/`
+下的可选消费者仓库模板提供。
 
 | 客户端 | 使用的包 | 当前入口 | 运行证据 |
 | --- | --- | --- | --- |
+| Google Antigravity（`agy`） | 原样使用 `portable/rootloom/` | `.agents/plugins/rootloom` 或 `~/.gemini/config/plugins/rootloom` | 已通过实机 CLI 冒烟（`agy 1.5.31`，`make antigravity-compatibility-smoke`）；IDE/App GUI 未单独冒烟 |
 | Cursor IDE | 原样使用 `portable/rootloom/` | 本地插件目录 | 官方 Loader 已记录；Rootloom 运行冒烟待完成 |
 | VS Code | 原样使用 `portable/rootloom/` | `chat.pluginLocations` | 官方 Loader 已记录；Rootloom 运行冒烟待完成 |
 | GitHub Copilot CLI | 原样使用 `portable/rootloom/` | `--plugin-dir` 或 `plugin install` | 官方 Loader 已记录；Rootloom 运行冒烟待完成 |
@@ -41,21 +42,47 @@ Client Extension 或独立 Adapter；不得为了一个平台改变其他所有�
 
 ### 可选只读 SessionStart Adapter
 
-`adapters/rootloom/` 提供 Cursor、VS Code/GitHub Copilot 共享配置和 Kiro 的非安装式
-模板。每个模板都调用同一份 Project Guidance Renderer，只读检查所选仓库，把完整
-Advisory Context 限制在 4 KiB，并且绝不创建或更新 `AGENTS.md`。模板不增加工具门禁、
-权限、Rules、MCP Server 或自动 Setup。
+`adapters/rootloom/` 提供 Google Antigravity（`.agents/hooks.json`）、Cursor、
+VS Code/GitHub Copilot 共享配置和 Kiro 的非安装式模板。每个模板都调用同一份 Project Guidance
+Renderer，只读检查所选仓库，把完整 Advisory Context 限制在 4 KiB，并且绝不创建或更新
+`AGENTS.md`。模板不增加工具门禁、权限、Rules、MCP Server 或自动 Setup。
+Antigravity 模板输出严格 protojson 格式的 `injectSteps`（`systemMessage.systemMessage`），
+并调用 `../.rootloom/rootloom-adapter/seed_project_guidance.py`，因为 Antigravity 执行
+`.agents/hooks.json` 时会以 `.agents/` 目录作为子进程工作目录。
 共享 `.github/hooks/rootloom.json` 带有必需的精确整数 `"version": 1`；畸形输入与
 Host 不兼容诊断只进入 stderr，绝不会进入 Agent Context。
 
-复制前先检查消费者仓库已有的 `.cursor/`、`.github/hooks/`、`.kiro/hooks/` 与
+复制前先检查消费者仓库已有的 `.agents/hooks.json`、`.cursor/`、`.github/hooks/`、`.kiro/hooks/` 与
 `.rootloom/rootloom-adapter/`；若已有 Owner 或命令冲突，先人工合并，不能盲目覆盖。
 只把一个适用的 `template/` 目录内容复制到仓库根。移除时，只删除精确的 Rootloom Hook
 JSON 和 `.rootloom/rootloom-adapter/` 下两个文件；删除前确认它们仍与模板一致且未被
 其他集成共享，随后新建 Agent Session。
 
-本仓库已通过静态 Schema、来源相等、含空格路径、畸形输入与合成 Envelope 检查。
-Cursor、VS Code、Copilot 与 Kiro 的真实运行冒烟仍待完成；模板不代表运行时等价。
+本仓库已通过静态 Schema、来源相等、含空格路径、畸形输入与合成 Envelope 检查，且 Antigravity
+CLI 适配器已通过 `make antigravity-compatibility-smoke` 实机冒烟。Cursor、VS Code、Copilot 与
+Kiro 的真实运行冒烟仍待完成；对应模板不代表运行时等价。
+
+### Google Antigravity（`agy`）
+
+Clone 本仓库后，把 `portable/rootloom/` 原样复制或链接到项目工作区插件目录，或本机全局
+Antigravity 插件目录：
+
+```bash
+# 项目级（仅当前仓库）
+mkdir -p .agents/plugins
+ln -s "/absolute/path/to/rootloom/portable/rootloom" .agents/plugins/rootloom
+
+# 或本机全局
+mkdir -p ~/.gemini/config/plugins
+ln -s "/absolute/path/to/rootloom/portable/rootloom" ~/.gemini/config/plugins/rootloom
+```
+
+可通过 `agy plugin list`、`agy plugin disable rootloom` 与 `agy plugin enable rootloom`
+管理启停。如需同步注入 4 KiB 有界只读 `SessionStart` 上下文，请在确认无既有 `.agents/hooks.json`
+冲突后将 `adapters/rootloom/antigravity/template/` 复制到消费者仓库根。卸载时移除该精确插件路径、
+未共享的 `.agents/hooks.json` 与 `.rootloom/rootloom-adapter/` 并新建会话即可。本机可运行
+`make antigravity-compatibility-smoke` 复验。Setup、`~/.codex` 命令 Rules 与插件级 Evidence Mode
+仍仅属 Codex 原生能力。
 
 ### Cursor IDE
 
@@ -100,7 +127,7 @@ Copilot CLI 可以临时加载同一目录，也可以精确安装远端子目�
 copilot --plugin-dir "$PWD/portable/rootloom" \
   -p "Use operating-code-review to review this repository without editing files."
 copilot plugin install "$PWD/portable/rootloom"
-copilot plugin install liyanqing90/rootloom:portable/rootloom
+copilot plugin install qingye-lab/rootloom:portable/rootloom
 ```
 
 持久安装使用 `copilot plugin list`、`copilot plugin update rootloom`、

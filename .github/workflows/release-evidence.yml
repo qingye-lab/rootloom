@@ -28,9 +28,6 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Verify reviewed website telemetry runtime
-        run: make telemetry-check
-
       - name: Validate release source and synchronized packages
         run: make validate
 

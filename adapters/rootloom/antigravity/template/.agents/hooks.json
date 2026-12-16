@@ -1,0 +1,11 @@
+{
+  "rootloom-session-context": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 -B \"../.rootloom/rootloom-adapter/seed_project_guidance.py\" hook --protocol antigravity --allow-untrusted",
+        "timeout": 10
+      }
+    ]
+  }
+}

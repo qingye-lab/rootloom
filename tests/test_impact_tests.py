@@ -82,10 +82,16 @@ class ImpactTestSelectionTests(unittest.TestCase):
         self.assertIn("unclassified changed path", selection.reasons[0])
 
     def test_changed_test_maps_to_its_own_component(self) -> None:
-        selection = self.select("tests/test_web_telemetry.py")
+        selection = self.select("tests/test_website.py")
 
         self.assertEqual(selection.groups, ("web",))
-        self.assertEqual(selection.modules, ("tests.test_web_telemetry",))
+        self.assertEqual(selection.modules, ("tests.test_website",))
+
+    def test_release_workflow_selects_setup_and_packaging(self) -> None:
+        selection = self.select(".github/workflows/release-evidence.yml")
+
+        self.assertEqual(selection.groups, ("setup", "packaging"))
+        self.assertTrue(selection.portable)
 
     def test_platform_lane_is_limited_to_platform_sensitive_components(self) -> None:
         for path in (

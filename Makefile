@@ -1,6 +1,7 @@
 .PHONY: check check-changed test test-setup test-guidance test-packaging test-change \
 	test-evidence test-memory test-web validate smoke compatibility-smoke \
-	portable-compatibility-smoke telemetry-check core-reset-eval core-reset-release-eval
+	portable-compatibility-smoke antigravity-compatibility-smoke \
+	core-reset-eval core-reset-release-eval
 
 check: validate test
 
@@ -45,8 +46,8 @@ compatibility-smoke:
 portable-compatibility-smoke:
 	PYTHONDONTWRITEBYTECODE=1 python3 tests/portable_compatibility_smoke.py
 
-telemetry-check:
-	PYTHONDONTWRITEBYTECODE=1 python3 scripts/verify_vibeloft_runtime.py
+antigravity-compatibility-smoke:
+	PYTHONDONTWRITEBYTECODE=1 python3 tests/antigravity_compatibility_smoke.py
 
 core-reset-eval:
 	PYTHONDONTWRITEBYTECODE=1 python3 evals/core-reset/evaluate.py

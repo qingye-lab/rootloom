@@ -23,7 +23,7 @@ GROUP_MODULES = {
     "change": ("tests.test_core_reset_eval", "tests.test_core_reset_runner"),
     "evidence": ("tests.test_engineering_change", "tests.test_evidence_orchestrator"),
     "memory": ("tests.test_project_memory",),
-    "web": ("tests.test_web_telemetry",),
+    "web": ("tests.test_website",),
 }
 GROUP_ORDER = tuple(GROUP_MODULES)
 PORTABLE_GROUPS = {"setup", "guidance", "packaging", "evidence", "memory"}
@@ -84,8 +84,8 @@ COMPATIBILITY_TESTS = {
         "tests.test_project_memory.ProjectMemoryTests.test_symlinked_memory_directory_is_refused",
     ),
     "web": (
-        # Standard-library HTML parser compatibility; collector hash policy runs once.
-        "tests.test_web_telemetry.WebTelemetryIntegrationTests.test_shared_validator_rejects_document_and_collector_drift",
+        # Standard-library HTML parser compatibility and zero-telemetry site contract.
+        "tests.test_website.WebsiteContractTests.test_shared_validator_rejects_telemetry_and_entry_drift",
     ),
 }
 
@@ -101,7 +101,7 @@ TEST_GROUPS = {
     "tests/test_engineering_change.py": {"evidence"},
     "tests/test_evidence_orchestrator.py": {"evidence"},
     "tests/test_project_memory.py": {"memory"},
-    "tests/test_web_telemetry.py": {"web"},
+    "tests/test_website.py": {"web"},
 }
 
 FULL_FALLBACK_PATHS = {
@@ -189,6 +189,9 @@ def select_paths(paths: Iterable[str]) -> Selection:
         if path in TEST_GROUPS:
             groups.update(TEST_GROUPS[path])
             continue
+        if path == "tests/antigravity_compatibility_smoke.py":
+            groups.add("packaging")
+            continue
         if path in {
             "tests/compatibility_smoke.py",
             "tests/portable_compatibility_smoke.py",
@@ -246,8 +249,6 @@ def select_paths(paths: Iterable[str]) -> Selection:
             "scripts/sync_portable_plugin.py",
         }:
             groups.add("packaging")
-        elif path == "scripts/verify_vibeloft_runtime.py":
-            groups.add("web")
         elif path == "index.html" or path.startswith("site/"):
             groups.add("web")
         elif path == ".github/workflows/codex-compatibility.yml":
@@ -255,7 +256,7 @@ def select_paths(paths: Iterable[str]) -> Selection:
         elif path == ".github/workflows/pages.yml":
             groups.add("web")
         elif path == ".github/workflows/release-evidence.yml":
-            groups.update(("change", "web"))
+            groups.update(("setup", "packaging"))
         elif path.startswith(".github/workflows/") or path.startswith(
             ".github/actions/"
         ):

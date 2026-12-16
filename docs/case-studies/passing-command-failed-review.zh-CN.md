@@ -121,4 +121,4 @@ OK
 - 回归测试：[`tests/test_engineering_change.py`](../../tests/test_engineering_change.py)
 - Capture Owner：[`runner/state.py`](../../plugins/rootloom/resources/evidence/runner/state.py)
 - Final Decision Owner：[`finalize_change.py`](../../plugins/rootloom/resources/evidence/finalize_change.py)
-- 包含该回归的发布：[Rootloom Personal Core 2.2.2](https://github.com/liyanqing90/rootloom/releases/tag/v2.2.2)
+- 包含该回归的发布：[Rootloom Personal Core 2.2.2](https://github.com/qingye-lab/rootloom/releases/tag/v2.2.2)

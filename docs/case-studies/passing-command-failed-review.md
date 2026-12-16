@@ -121,4 +121,4 @@ The two tests prove adjacent parts of the invariant:
 - Regression tests: [`tests/test_engineering_change.py`](../../tests/test_engineering_change.py)
 - Capture owner: [`runner/state.py`](../../plugins/rootloom/resources/evidence/runner/state.py)
 - Final decision owner: [`finalize_change.py`](../../plugins/rootloom/resources/evidence/finalize_change.py)
-- Release containing the regression: [Rootloom Personal Core 2.2.2](https://github.com/liyanqing90/rootloom/releases/tag/v2.2.2)
+- Release containing the regression: [Rootloom Personal Core 2.2.2](https://github.com/qingye-lab/rootloom/releases/tag/v2.2.2)

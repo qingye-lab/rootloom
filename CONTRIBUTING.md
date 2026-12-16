@@ -18,7 +18,7 @@ Security vulnerabilities must follow [SECURITY.md](SECURITY.md), not the public 
 Requirements: Git, Python 3.11+, and `make`.
 
 ```bash
-git clone https://github.com/liyanqing90/rootloom.git
+git clone https://github.com/qingye-lab/rootloom.git
 cd rootloom
 make validate
 ```

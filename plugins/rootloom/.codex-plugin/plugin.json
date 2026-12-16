@@ -1,13 +1,13 @@
 {
   "name": "rootloom",
-  "version": "4.4.0",
+  "version": "4.5.0",
   "description": "Four focused OpenAI Codex Skills for inspectable change, review, project guidance, and setup.",
   "author": {
     "name": "liyanqing",
     "url": "https://github.com/liyanqing90"
   },
-  "homepage": "https://github.com/liyanqing90/rootloom#readme",
-  "repository": "https://github.com/liyanqing90/rootloom",
+  "homepage": "https://github.com/qingye-lab/rootloom#readme",
+  "repository": "https://github.com/qingye-lab/rootloom",
   "license": "MIT",
   "keywords": [
     "rootloom",
@@ -39,7 +39,7 @@
       "Review",
       "Project Guidance"
     ],
-    "websiteURL": "https://github.com/liyanqing90/rootloom",
+    "websiteURL": "https://github.com/qingye-lab/rootloom",
     "brandColor": "#8A78FF",
     "composerIcon": "./assets/icon.svg",
     "logo": "./assets/logo.svg",

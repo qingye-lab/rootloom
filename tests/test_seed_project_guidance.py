@@ -318,6 +318,10 @@ class ProjectGuidanceSeederTests(unittest.TestCase):
             cursor = seeder._hook_output(event, protocol="cursor")
             copilot = seeder._hook_output(event, protocol="copilot")
             kiro = seeder._hook_output(event, protocol="kiro")
+            antigravity = seeder._hook_output(
+                {"workspacePaths": [str(self.root)], "hookEventName": "SessionStart"},
+                protocol="antigravity",
+            )
 
         self.assertEqual(
             codex["hookSpecificOutput"]["additionalContext"], expected
@@ -328,6 +332,10 @@ class ProjectGuidanceSeederTests(unittest.TestCase):
         self.assertEqual(cursor["additional_context"], expected)
         self.assertEqual(copilot["additionalContext"], expected)
         self.assertEqual(kiro, expected)
+        self.assertEqual(
+            antigravity,
+            {"injectSteps": [{"systemMessage": {"systemMessage": expected}}]},
+        )
 
     def test_auto_protocol_disambiguates_and_rejects_ambiguous_input(self) -> None:
         content = "bounded"
@@ -395,6 +403,7 @@ class ProjectGuidanceSeederTests(unittest.TestCase):
 
     def test_non_codex_protocol_errors_never_emit_codex_envelopes(self) -> None:
         cases = (
+            ("antigravity", {"cwd": str(self.root)}),
             ("cursor", {"cwd": str(self.root)}),
             ("copilot", {"cwd": str(self.root)}),
             ("kiro", {"cwd": str(self.root)}),
@@ -435,7 +444,7 @@ class ProjectGuidanceSeederTests(unittest.TestCase):
 
     def test_non_codex_protocol_complete_context_overflow_is_stderr_only(self) -> None:
         body = "x" * (seeder.MAX_SESSION_CONTEXT_BYTES - 100)
-        for protocol in ("cursor", "copilot", "kiro"):
+        for protocol in ("antigravity", "cursor", "copilot", "kiro"):
             with self.subTest(protocol=protocol):
                 diagnostics = io.StringIO()
                 with (
@@ -611,6 +620,77 @@ class ProjectGuidanceSeederTests(unittest.TestCase):
         agents_path.write_text(content + "\n- sk-abcdefghijklmnop123456789\n", encoding="utf-8")
         result = seeder.validate(agents_path)
         self.assertIn("secret_like_content_detected", result["errors"])
+
+    def test_validation_detects_stale_commands_and_missing_paths_in_unmanaged_guidance(self) -> None:
+        self.init_repo()
+        (self.root / "Makefile").write_text("test:\n\tpython3 -m unittest\n", encoding="utf-8")
+        agents_path = self.root / "AGENTS.md"
+        agents_path.write_text(
+            "# Team guidance\n\n"
+            "- Run `make test` and `pnpm run test`.\n"
+            "- Legacy target `make ghost-target` and `pnpm run vanished`.\n"
+            "- See `src/missing_module.py` for details.\n",
+            encoding="utf-8",
+        )
+        result = seeder.validate(agents_path)
+        self.assertFalse(result["valid"])
+        self.assertIn("stale_command_reference", result["errors"])
+        self.assertEqual(
+            result["stale_commands"],
+            ["make ghost-target", "pnpm run vanished"],
+        )
+        self.assertIn("missing_path_reference", result["warnings"])
+        self.assertEqual(result["missing_paths"], ["src/missing_module.py"])
+
+        # Removing stale commands makes validation pass while retaining non-blocking path warning
+        agents_path.write_text(
+            "# Team guidance\n\n"
+            "- Run `make test` and `pnpm run test`.\n"
+            "- See `src/missing_module.py` for details.\n",
+            encoding="utf-8",
+        )
+        cleaned = seeder.validate(agents_path)
+        self.assertTrue(cleaned["valid"])
+        self.assertNotIn("stale_commands", cleaned)
+        self.assertIn("missing_path_reference", cleaned["warnings"])
+
+    def test_validation_parses_makefile_and_justfile_syntax_and_blocks_path_escape(self) -> None:
+        self.init_repo()
+        (self.root / "Makefile").write_text(
+            "VERSION := 1.0\n"
+            "build:dep\n\t@true\n"
+            "lint format:\n\t@true\n",
+            encoding="utf-8",
+        )
+        (self.root / "Justfile").write_text(
+            'url := "https://example.com"\n'
+            "alias b := build\n"
+            "build target='release':\n\t@echo {{target}}\n",
+            encoding="utf-8",
+        )
+        outside = self.root.parent / "outside-secret.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        agents_path = self.root / "AGENTS.md"
+        agents_path.write_text(
+            "# Team guidance\n\n"
+            "- Run `make build`, `make lint`, `make format`, `just build`, and `just b`.\n"
+            "- Do not resolve `../outside-secret.txt` outside the repo.\n",
+            encoding="utf-8",
+        )
+        result = seeder.validate(agents_path)
+        self.assertTrue(result["valid"], result)
+        self.assertNotIn("stale_commands", result)
+        self.assertIn("missing_path_reference", result["warnings"])
+        self.assertIn("../outside-secret.txt", result["missing_paths"])
+
+        # Variable assignments must not be mistaken for Make or Just targets
+        agents_path.write_text(
+            "# Team guidance\n\n- Run `make VERSION` and `just url`.\n",
+            encoding="utf-8",
+        )
+        var_result = seeder.validate(agents_path)
+        self.assertFalse(var_result["valid"])
+        self.assertEqual(var_result["stale_commands"], ["make VERSION", "just url"])
 
     @staticmethod
     def _restore_env(previous: str | None) -> None:

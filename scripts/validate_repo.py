@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -85,10 +86,7 @@ SECRET_PATTERNS = (
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
     re.compile(r"\bgh[opusr]_[A-Za-z0-9]{20,}\b"),
 )
-VIBELOFT_SCRIPT_URL = "https://vibeloft.ai/telemetry/v1.js"
-VIBELOFT_PRODUCT_ID = "b34aed90-7b26-4ca0-b420-e31177be66e1"
-VIBELOFT_PRODUCTION_URL = "https://liyanqing90.github.io/rootloom/"
-VIBELOFT_AUTH_KEY_SHA256 = "cbe18f13cd6245e2c27402ce96677486236c105a9c18e96be3f425ecfb9a85fc"
+WEBSITE_PRODUCTION_URL = "https://qingye-lab.github.io/rootloom/"
 VIBELOFT_AUTH_KEY = re.compile(r"vl_web\.[A-Za-z0-9_-]{43}")
 
 
@@ -130,6 +128,8 @@ def repository_files() -> list[Path]:
         "dist",
         "build",
         "tmp",
+        ".claude",
+        "worktrees",
     }
     try:
         completed = subprocess.run(
@@ -459,6 +459,35 @@ def validate_host_adapters(errors: list[str]) -> None:
             "shared VS Code/Copilot hook config must contain only sessionStart"
         )
 
+    antigravity_hooks = load_json(
+        HOST_ADAPTERS
+        / "antigravity"
+        / "template"
+        / ".agents"
+        / "hooks.json",
+        errors,
+    )
+    agy_entry = antigravity_hooks.get("rootloom-session-context")
+    if set(antigravity_hooks) != {"rootloom-session-context"} or not isinstance(agy_entry, dict):
+        errors.append(
+            "Antigravity hook config must contain only the rootloom-session-context hook entry"
+        )
+    else:
+        agy_handlers = agy_entry.get("SessionStart")
+        if (
+            set(agy_entry) != {"SessionStart"}
+            or not isinstance(agy_handlers, list)
+            or len(agy_handlers) != 1
+            or not isinstance(agy_handlers[0], dict)
+            or agy_handlers[0].get("type") != "command"
+            or agy_handlers[0].get("timeout") != 10
+            or "--protocol antigravity --allow-untrusted"
+            not in str(agy_handlers[0].get("command", ""))
+        ):
+            errors.append(
+                "Antigravity hook config must declare one 10s SessionStart command using --protocol antigravity --allow-untrusted"
+            )
+
     capability = load_json(HOST_ADAPTERS / "capabilities.json", errors)
     if capability.get("format") != "rootloom-host-capabilities-v1":
         errors.append("host adapter capability contract format differs")
@@ -477,6 +506,17 @@ def validate_host_adapters(errors: list[str]) -> None:
     if not isinstance(hosts, dict):
         errors.append("host adapter capability contract lacks host mappings")
     else:
+        antigravity_host = hosts.get("antigravity")
+        if (
+            not isinstance(antigravity_host, dict)
+            or antigravity_host.get("runtime_status") != "smoke-verified"
+            or antigravity_host.get("protocol") != "antigravity"
+            or antigravity_host.get("event") != "SessionStart"
+            or antigravity_host.get("config") != "antigravity/template/.agents/hooks.json"
+        ):
+            errors.append(
+                "host adapter capability contract must record Antigravity SessionStart adapter as smoke-verified"
+            )
         for host in ("cursor", "vscode", "github-copilot", "kiro"):
             mapping = hosts.get(host)
             if not isinstance(mapping, dict) or mapping.get("runtime_status") != "pending":
@@ -963,10 +1003,53 @@ def validate_guidance_structure(
             errors.append(f"malformed guidance managed markers: {path}")
 
 
+BACKTICK_CODE = re.compile(r"`([^`\n]+)`")
+
+
+def _safe_repo_path_exists(base: Path, candidate: str) -> bool:
+    root_resolved = ROOT.resolve()
+    resolved_base = base.resolve()
+    target = Path(os.path.normpath(str(resolved_base / candidate)))
+    if not target.is_relative_to(root_resolved):
+        return False
+    if not target.exists():
+        return False
+    try:
+        target.resolve().relative_to(root_resolved)
+    except ValueError:
+        return False
+    return True
+
+
+def validate_guidance_repo_paths(path: Path, errors: list[str]) -> None:
+    """Verify backticked relative repository paths in guidance files still exist."""
+    text = path.read_text(encoding="utf-8")
+    for raw in BACKTICK_CODE.findall(text):
+        candidate = raw.strip()
+        trimmed = candidate.rstrip("/")
+        if (
+            not trimmed
+            or " " in candidate
+            or "/" not in trimmed
+            or candidate.startswith(("/", "~", "http://", "https://", ".project-memory", ".rootloom", ".codex", "$"))
+            or any(ch in candidate for ch in ("*", "<", ">", "{", "}", "|", "=", ":", "?"))
+        ):
+            continue
+        if _safe_repo_path_exists(path.parent, candidate) or _safe_repo_path_exists(
+            ROOT, candidate
+        ):
+            continue
+        errors.append(
+            f"broken repository path reference in {path.relative_to(ROOT)}: {candidate}"
+        )
+
+
 def validate_personal_contracts(errors: list[str]) -> None:
     global_guidance = SYSTEM / "AGENTS.md"
+    guarded_guidance = SYSTEM / "AGENTS.guarded.md"
     global_text = global_guidance.read_text(encoding="utf-8")
     validate_guidance_structure(global_guidance, errors, maximum_bytes=4096)
+    validate_guidance_structure(guarded_guidance, errors, maximum_bytes=4096)
     seeder_text = (
         SKILLS / "project-guidance" / "scripts" / "seed_project_guidance.py"
     ).read_text(encoding="utf-8")
@@ -998,7 +1081,25 @@ def validate_personal_contracts(errors: list[str]) -> None:
             errors.append(f"{label} must not expose Core Project Memory opt-in")
     if (PLUGIN / "lib" / "rootloom_memory.py").exists():
         errors.append("Rootloom Core must not ship the Project Memory reader")
-    validate_guidance_structure(ROOT / "AGENTS.md", errors)
+    validate_guidance_structure(ROOT / "AGENTS.md", errors, maximum_bytes=2048)
+    validate_guidance_repo_paths(ROOT / "AGENTS.md", errors)
+    for nested_agents in sorted(
+        p for p in (PLUGIN, MEMORY_PLUGIN) if p.is_dir()
+    ):
+        for agents_file in sorted(nested_agents.rglob("AGENTS.md")):
+            if agents_file == SYSTEM / "AGENTS.md":
+                continue
+            validate_guidance_structure(agents_file, errors, maximum_bytes=4096)
+            validate_guidance_repo_paths(agents_file, errors)
+    for retired_path in (
+        PLUGIN / "resources" / "contracts" / "EXECPLAN.template.md",
+        ROOT / "evals" / "core-reset" / "results-v1.example.json",
+        ROOT / "scripts" / "verify_vibeloft_runtime.py",
+    ):
+        if retired_path.exists():
+            errors.append(
+                f"retired artifact must not return to repository: {retired_path.relative_to(ROOT)}"
+            )
     for directory, label in (
         (ROOT / ".codex" / "plans", "one-time task plans"),
         (ROOT / "docs" / "releases", "repository publication records"),
@@ -1167,10 +1268,33 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "TerminateJobObject",
             "_controlled_tree_active",
         ),
-        EVIDENCE / "finalize_change.py": (
+        EVIDENCE / "runner" / "report.py": (
             "diff.patch",
             "test.log",
             "summary.json",
+            "REVIEW_EVIDENCE_COMPLETE",
+            "REVIEW_REQUIRED_WITH_REDACTIONS",
+            "SEMANTIC_REVIEW_ASSERTED",
+            "classify_quality_status",
+            "invalidate_previous_summary",
+        ),
+        EVIDENCE / "runner" / "scope.py": (
+            "partition_task_changes",
+            "task_evidence_patch",
+            "select_enforced_behaviors",
+            "dangerous_deletions",
+        ),
+        EVIDENCE / "runner" / "compare.py": (
+            "revalidate_evidence_inputs",
+            "sensitive_path_changes",
+            "load_review_run",
+        ),
+        EVIDENCE / "runner" / "legacy_baseline_v2.py": (
+            "LEGACY_BASELINE_FORMAT_V2",
+            "operator-sealed",
+            "validate_legacy_v2_baseline",
+        ),
+        EVIDENCE / "finalize_change.py": (
             '"risk_assessment"',
             '"verification_plan"',
             '"quality_status"',
@@ -1203,8 +1327,6 @@ def validate_personal_contracts(errors: list[str]) -> None:
             '"captured_files_provenance"',
             '"semantic_review"',
             "REVIEW_EVIDENCE_COMPLETE",
-            "REVIEW_REQUIRED_WITH_REDACTIONS",
-            "SEMANTIC_REVIEW_ASSERTED",
             "DANGEROUS_DELETE_EXIT",
             "REINTAKE_REQUIRED_EXIT",
             "reintake-required",
@@ -1266,6 +1388,19 @@ def validate_personal_contracts(errors: list[str]) -> None:
             'operation="upgrade"',
             "drifted_paths",
             'selected.add("global-policy")',
+            "AUTONOMY_PROFILES",
+            'DEFAULT_AUTONOMY_PROFILE = "autonomous"',
+            "--autonomy-profile",
+        ),
+        SYSTEM / "AGENTS.md": (
+            "Autonomous Profile",
+            "Honor the active host permission mode",
+        ),
+        SYSTEM / "AGENTS.guarded.md": (
+            "Guarded Profile",
+            "**Standard**",
+            "**Single action**",
+            "**Full**",
         ),
         SKILLS / "setup-rootloom" / "agents" / "openai.yaml": (
             "plan, install, inspect, update, or roll back Rootloom",
@@ -1282,12 +1417,10 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "include_untracked",
         ),
         SYSTEM / "rules" / "rootloom.rules": (
-            "never grants task authority",
-            "persistent Standard",
-            'pattern = ["git", "push"]',
-            'pattern = ["gh", "pr", ["create", "merge"]]',
-            'pattern = ["gh", "release", "create"]',
-            'pattern = ["gh", "release", "delete"]',
+            "native\n# approval policy",
+            'pattern = ["git", "commit"]',
+            'pattern = ["git", "clean", ["--dry-run", "-n"]]',
+            'decision = "forbidden"',
         ),
         PORTABLE_SYNC: (
             "PORTABLE_SKILLS",
@@ -1336,8 +1469,6 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "reintake-required",
             "assume-unchanged",
             "not a content-aware secret scanner",
-            "Website telemetry",
-            "official VibeLoft browser runtime",
             "portable/rootloom/",
             "Agent Plugins 1.0.0",
             "duplicate-Skill precedence",
@@ -1380,8 +1511,6 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "reintake-required",
             "assume-unchanged",
             "不是内容感知型 Secret Scanner",
-            "网站遥测",
-            "VibeLoft 官方浏览器运行时",
             "portable/rootloom/",
             "Agent Plugins 1.0.0",
             "同名 Skill 的优先级",
@@ -1394,12 +1523,10 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "data-workflow-image",
             "rootloom-loom-en.webp",
             "rootloom-loom-zh.webp",
-            "codex plugin marketplace add liyanqing90/rootloom",
+            "codex plugin marketplace add qingye-lab/rootloom",
             "codex plugin add rootloom@rootloom",
             "$operating-coding-change",
             "Completion should say what happened.",
-            "https://vibeloft.ai/telemetry/v1.js",
-            'data-vl-product-id="b34aed90-7b26-4ca0-b420-e31177be66e1"',
             "Agent Plugins preview",
             "portable/rootloom",
         ),
@@ -1431,7 +1558,6 @@ def validate_personal_contracts(errors: list[str]) -> None:
         ),
         ROOT / ".github" / "workflows" / "release-evidence.yml": (
             '      - "v*"',
-            "make telemetry-check",
             "make validate",
             "tests.test_setup_rootloom",
             "tests.test_portable_plugin",
@@ -1451,25 +1577,11 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "## 5. Components",
             "## 6. Do's and Don'ts",
         ),
-        ROOT / "scripts" / "verify_vibeloft_runtime.py": (
-            "EXPECTED_RUNTIME_SHA256",
-            "0901374715934a0234cda527cd95fd4d3c66c989fddd672d06c9df3f43d05bf5",
-            "VibeLoft-Telemetry",
-            "VibeLoft AWS API",
-            "governed zero-egress browser review",
-        ),
-        ROOT / "docs" / "decisions" / "2026-07-17-vibeloft-web-telemetry.md": (
-            "Status: accepted",
-            "official VibeLoft runtime",
-            "registered production origin",
-            "GPC/DNT",
-            "Rootloom will not install a telemetry package",
-            "Rollback is a Git revert",
-        ),
         ROOT / "docs" / "setup.md": (
             "gh pr merge 123 --merge",
             "gh release create v1.0.0",
             "Standard persists across tasks",
+            "--autonomy-profile",
             "catastrophic recursive-deletion hard deny",
             "transaction journal",
             "resumes the exact staged target set",
@@ -1480,6 +1592,7 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "gh pr merge 123 --merge",
             "gh release create v1.0.0",
             "普通权限跨任务持久",
+            "--autonomy-profile",
             "灾难性递归删除的硬拒绝",
             "事务日志",
             "恢复精确的暂存目标集合",
@@ -1518,6 +1631,8 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "Plugin removal alone",
             "Artifact Context identity/cache/24 KiB receipt",
             "cache-miss fixture to run in a no-history worker",
+            "Google Antigravity (`agy`)",
+            "make antigravity-compatibility-smoke",
         ),
         ROOT / "docs" / "agent-plugins.zh-CN.md": (
             "Agent Plugins 1.0.0 当前仍是 Working Draft",
@@ -1537,6 +1652,8 @@ def validate_personal_contracts(errors: list[str]) -> None:
             "只删除",
             "Artifact Context 身份/缓存/24 KiB 回执",
             "缓存未命中 Fixture 在无历史 Worker 中运行",
+            "Google Antigravity（`agy`）",
+            "make antigravity-compatibility-smoke",
         ),
         ROOT / "docs" / "decisions" / "2026-07-14-tiered-authorization-modes.md": (
             "Status: accepted",
@@ -1763,6 +1880,34 @@ def validate_personal_contracts(errors: list[str]) -> None:
     rules_text = (SYSTEM / "rules" / "rootloom.rules").read_text(encoding="utf-8")
     if 'decision = "prompt"' in rules_text:
         errors.append("Rootloom Rules must not duplicate semantic authorization with prompt decisions")
+    for forbidden_rule in (
+        'pattern = ["git", "push"]',
+        'pattern = ["git", "reset", "--hard"]',
+        'pattern = ["git", "clean"]',
+        'pattern = ["git", "restore"]',
+        'pattern = ["git", "checkout", "--"]',
+        'pattern = ["terraform", "destroy"]',
+        'pattern = ["pulumi", "destroy"]',
+        'pattern = ["kubectl", "delete"]',
+        'pattern = ["helm", "uninstall"]',
+        'pattern = ["gh", "release", "delete"]',
+    ):
+        if forbidden_rule in rules_text:
+            errors.append(
+                f"Rootloom Rules must not pre-allow broad high-risk command: {forbidden_rule}"
+            )
+    for active_path in (
+        ROOT / "index.html",
+        ROOT / "site" / "main.js",
+        MANIFEST,
+        PORTABLE_MANIFEST,
+        MEMORY_MANIFEST,
+    ):
+        active_text = active_path.read_text(encoding="utf-8")
+        if "liyanqing90.github.io/rootloom" in active_text or "liyanqing90/rootloom" in active_text:
+            errors.append(
+                f"active public surface retains stale liyanqing90 repo/site URL: {active_path.relative_to(ROOT)}"
+            )
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     for forbidden in ("macos-strict-runner", "high-assurance-coding-change"):
         if forbidden in ci:
@@ -1812,7 +1957,7 @@ def validate_personal_contracts(errors: list[str]) -> None:
         "test-web:",
         "compatibility-smoke:",
         "portable-compatibility-smoke:",
-        "telemetry-check:",
+        "antigravity-compatibility-smoke:",
         "core-reset-eval:",
     ):
         if target not in makefile:
@@ -1854,35 +1999,24 @@ def validate_links(errors: list[str]) -> None:
                 errors.append(f"broken local link in {path.relative_to(ROOT)}: {raw}")
 
 
-def validate_web_telemetry(errors: list[str], files: list[Path]) -> None:
+def validate_website(errors: list[str], files: list[Path]) -> None:
     index = ROOT / "index.html"
     index_text = index.read_text(encoding="utf-8")
     parser = WebDocumentParser()
     parser.feed(index_text)
-    if f'<link rel="canonical" href="{VIBELOFT_PRODUCTION_URL}">' not in index_text:
-        errors.append("website canonical URL differs from the registered VibeLoft production origin")
-    if f'<meta property="og:url" content="{VIBELOFT_PRODUCTION_URL}">' not in index_text:
-        errors.append("website Open Graph URL differs from the registered VibeLoft production origin")
-    initializers = [script for script in parser.scripts if script.get("src") == VIBELOFT_SCRIPT_URL]
-    if len(initializers) != 1:
-        errors.append("website must contain exactly one official VibeLoft initializer")
-    else:
-        initializer = initializers[0]
-        if "defer" not in initializer:
-            errors.append("VibeLoft initializer must remain deferred")
-        if initializer.get("data-vl-product-id") != VIBELOFT_PRODUCT_ID:
-            errors.append("VibeLoft product ID differs from the registered website")
-        auth_key = initializer.get("data-vl-auth-key") or ""
-        if not VIBELOFT_AUTH_KEY.fullmatch(auth_key):
-            errors.append("VibeLoft browser auth key has an invalid public credential format")
-        elif hashlib.sha256(auth_key.encode()).hexdigest() != VIBELOFT_AUTH_KEY_SHA256:
-            errors.append("VibeLoft browser auth key differs from the configured product credential")
+    if f'<link rel="canonical" href="{WEBSITE_PRODUCTION_URL}">' not in index_text:
+        errors.append("website canonical URL differs from the configured production origin")
+    if f'<meta property="og:url" content="{WEBSITE_PRODUCTION_URL}">' not in index_text:
+        errors.append("website Open Graph URL differs from the configured production origin")
+    for script in parser.scripts:
+        src = (script.get("src") or "").strip()
+        if src.startswith(("http://", "https://")) or "vibeloft" in src.casefold():
+            errors.append(f"website must not load third-party or retired telemetry scripts: {src}")
 
     html_entries = [path for path in files if path.suffix.lower() == ".html"]
     if html_entries != [index]:
-        errors.append("GitHub Pages must keep one global HTML entry with one telemetry initializer")
+        errors.append("GitHub Pages must keep one global HTML entry")
 
-    credential_paths: list[Path] = []
     for path in files:
         if path.suffix.lower() not in {".css", ".html", ".js", ".json", ".md", ".py", ".yml"}:
             continue
@@ -1890,38 +2024,24 @@ def validate_web_telemetry(errors: list[str], files: list[Path]) -> None:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        credential_paths.extend(path for _ in VIBELOFT_AUTH_KEY.finditer(text))
-    if credential_paths != [index]:
-        rendered = ", ".join(str(path.relative_to(ROOT)) for path in credential_paths) or "none"
-        errors.append(f"VibeLoft browser auth key must appear only in index.html; found: {rendered}")
+        if VIBELOFT_AUTH_KEY.search(text):
+            errors.append(
+                f"retired VibeLoft browser auth key must not remain in repository: {path.relative_to(ROOT)}"
+            )
 
     host_sources = "\n".join(
         path.read_text(encoding="utf-8")
         for path in (index, ROOT / "site" / "main.js", ROOT / "site" / "styles.css")
     )
     for forbidden in (
-        "https://api.vibeloft.ai/api/v1/telemetry/events",
+        "vibeloft.ai",
+        "data-vl-",
         "VibeLoftTelemetry",
         "trackPageView",
-        "data-vl-endpoint",
         "supabase",
     ):
         if forbidden.casefold() in host_sources.casefold():
-            errors.append(f"website host code must not own or bypass VibeLoft runtime behavior: {forbidden}")
-
-    csp = next(
-        (
-            meta.get("content") or ""
-            for meta in parser.meta
-            if (meta.get("http-equiv") or "").casefold() == "content-security-policy"
-        ),
-        None,
-    )
-    if csp is not None:
-        if "https://vibeloft.ai" not in csp:
-            errors.append("website CSP script-src must allow https://vibeloft.ai")
-        if "https://api.vibeloft.ai" not in csp:
-            errors.append("website CSP connect-src must allow https://api.vibeloft.ai")
+            errors.append(f"website host code must not include retired telemetry or external collector: {forbidden}")
 
 
 def validate_workflows(errors: list[str]) -> None:
@@ -2070,7 +2190,7 @@ def main() -> int:
     validate_python(errors)
     validate_links(errors)
     files = repository_files()
-    validate_web_telemetry(errors, files)
+    validate_website(errors, files)
     validate_workflows(errors)
     validate_assets(errors)
     validate_secrets(errors, files)

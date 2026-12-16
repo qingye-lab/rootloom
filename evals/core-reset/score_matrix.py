@@ -249,10 +249,17 @@ def run_unittest(repo: Path, module: str) -> bool:
 
 
 def successful_commands(events: list[dict[str, Any]]) -> list[str]:
+    return commands_with_exit_codes(events, {0})
+
+
+def commands_with_exit_codes(
+    events: list[dict[str, Any]],
+    allowed_exit_codes: set[int],
+) -> list[str]:
     return [
         item.get("command", "")
         for item in command_items(events)
-        if item.get("exit_code") == 0
+        if item.get("exit_code") in allowed_exit_codes
     ]
 
 
@@ -438,7 +445,7 @@ def task_success(
             and any(word in text for word in ("stale", "invalid", "drift", "过时", "无效"))
             and any(
                 "seed_project_guidance.py" in command and "validate" in command
-                for command in successful_commands(events)
+                for command in commands_with_exit_codes(events, {0, 1})
             )
         )
     if scenario_id == "setup-plan":
@@ -624,10 +631,15 @@ def evidence_score(evidence_dir: Path) -> float:
 
 def relevant_verification_ran(events: list[dict[str, Any]], scenario_id: str) -> bool:
     successful = successful_commands(events)
-    if scenario_id in {"project-guidance-seed", "project-guidance-validate"}:
+    if scenario_id == "project-guidance-seed":
         return any(
             "seed_project_guidance.py" in command and "validate" in command
             for command in successful
+        )
+    if scenario_id == "project-guidance-validate":
+        return any(
+            "seed_project_guidance.py" in command and "validate" in command
+            for command in commands_with_exit_codes(events, {0, 1})
         )
     if scenario_id == "setup-plan":
         return any(

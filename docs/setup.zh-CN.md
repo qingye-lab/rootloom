@@ -13,7 +13,7 @@ Agent Plugins 预览包含 Change、Review 与 Project Guidance，没有 Setup �
 ## 安装
 
 ```bash
-codex plugin marketplace add liyanqing90/rootloom
+codex plugin marketplace add qingye-lab/rootloom
 codex plugin add rootloom@rootloom
 ```
 
@@ -36,8 +36,8 @@ codex plugin add rootloom-memory@rootloom
 | Preset | 能力 |
 | --- | --- |
 | `skills-only` | 仅 Skills；关闭 Hook |
-| `guidance` | `global-policy`、`project-context` |
-| `personal` | Guidance + `autonomy`；默认 |
+| `guidance` | `global-policy`、`project-context`；推荐的可选全局预设 |
+| `personal` | Guidance + 收紧后的 `autonomy` Rules（仅允许可逆本地 `git commit` / `git clean --dry-run`，硬拒绝灾难性 `rm -rf`；高危与远程命令交还宿主审批策略） |
 
 `skills-only` 使用的空 capability 集合会作为明确的已安装状态保存。后续没有显式新选择的 `status`、`plan` 与兼容命令 `apply` 都会保持它。
 
@@ -45,8 +45,8 @@ codex plugin add rootloom-memory@rootloom
 
 ```bash
 python3 <setup-skill>/scripts/setup_rootloom.py list-components
-python3 <setup-skill>/scripts/setup_rootloom.py plan --preset personal
-python3 <setup-skill>/scripts/setup_rootloom.py install --preset personal
+python3 <setup-skill>/scripts/setup_rootloom.py plan --preset guidance
+python3 <setup-skill>/scripts/setup_rootloom.py install --preset guidance
 python3 <setup-skill>/scripts/setup_rootloom.py status
 ```
 
@@ -59,7 +59,24 @@ python3 <setup-skill>/scripts/setup_rootloom.py plan \
   --capabilities global-policy,project-context,autonomy
 ```
 
-选择 `autonomy` 时会自动包含 `global-policy`；负责避免重复弹窗的命令规则不能脱离管理普通权限、本条命令和所有权限的全局指导单独安装。旧 `engineering` 与 `command-safety` 输入只作为兼容别名继续接受。
+选择 `autonomy` 时会自动包含 `global-policy`；交还宿主权限边界的命令规则须与声明授权行为的全局指导成对安装。旧 `engineering` 与 `command-safety` 输入只作为兼容别名继续接受。
+
+### 自治分级（`--autonomy-profile`）
+
+| 档位 | 全局指导源 | 行为 |
+| --- | --- | --- |
+| `autonomous`（默认） | `assets/system/AGENTS.md` | 顺应宿主的全授权/高自治模式，端到端执行不打断节奏；仅在未请求的破坏性生产/不可逆数据损失、付费开销、共享默认分支（`main`/`master`）强推、凭证暴露或重大需求歧义时暂停确认。 |
+| `guarded` | `assets/system/AGENTS.guarded.md` | 保守对话确认模式（普通权限 `Standard` / 本条命令 `Single action` / 所有权限 `Full`），在执行高危、远程或破坏性动作前先请示。 |
+
+```bash
+# 默认宿主优先高自治档（全授权宿主下零冗余打断）
+python3 <setup-skill>/scripts/setup_rootloom.py install --preset guidance
+
+# 显式切到保守对话审批档
+python3 <setup-skill>/scripts/setup_rootloom.py install --preset guidance --autonomy-profile guarded
+```
+
+`upgrade` 会同时保留已安装的 capability 集合与 `--autonomy-profile`。如需在 `autonomous` 与 `guarded` 之间切换，先 `rollback` 再按目标档位重新安装。
 
 ## 托管目标
 
@@ -97,23 +114,23 @@ Setup：
 
 ```bash
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git commit -m test
+codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git clean --dry-run
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git push origin main
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- gh pr merge 123 --merge
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- gh release create v1.0.0
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- npm publish
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- kubectl apply -f deployment.yaml
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git push --force-with-lease origin main
+codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git clean -fdx
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- gh release delete v1.0.0
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- terraform destroy
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- git reset --hard
 codex execpolicy check --pretty --rules ~/.codex/rules/rootloom.rules -- rm -rf /
 ```
 
-4.4 指导更新保留现有授权语义。当前请求精确指定一个高危动作时，已提供该动作的一次
-授权，无需再选择同一权限；真实缺失的授权或独立审批仍阻塞该动作。此次指导升级不涉及
-模型、Provider、沙箱或其他插件设置。
+此次更新保留既有对话授权语义，同时收紧静态命令 Rules。当前请求精确指定一个高危动作时，已提供该动作的一次授权，无需再选择同一权限；真实缺失的授权或独立审批仍阻塞该动作。此次指导升级不涉及模型、Provider、沙箱或其他插件设置。
 
-预期依次是十个 `allow`，最后一个 `forbidden`。授权状态由安装后的全局指导管理，而不是由参数规则管理：本条命令只生效一次；普通权限跨任务持久，覆盖每个明确目标的全部非高危步骤；所有权限只在当前任务与范围内覆盖高危步骤。命令规则负责避免语义授权后再次弹窗，只保留灾难性递归删除的硬拒绝。其他更严格的有效规则或平台策略仍可能要求审批。
+预期结果：前两条可逆本地命令（`git commit` 与 `git clean --dry-run`）为 `allow`；所有远程发布、部署、基础设施及破坏性命令均为未匹配（`decision: null`，交还宿主原生审批策略——在全授权宿主下零弹窗）；最后一条 `rm -rf /` 为 `forbidden`。对话授权行为由安装后的全局指导管理，而不是由参数规则管理：默认 `autonomous` 档顺应宿主全授权模式连续执行；可选 `guarded` 档下本条命令只生效一次，普通权限跨任务持久，覆盖每个明确目标的全部非高危步骤，所有权限只在当前任务与范围内覆盖高危步骤。静态命令规则不再预放行宽泛的高危或远程前缀，保留灾难性递归删除的硬拒绝。其他更严格的有效规则或平台策略仍可能要求审批或拒绝。
 如果宿主仍把精确授权的动作归类为需要审批，而当前任务或组织 Profile 又禁止发起审批
 （例如 `AskForApproval=Never`），应把该控制 Profile 视为阻断层；重复同一用户确认
 无法覆盖它。

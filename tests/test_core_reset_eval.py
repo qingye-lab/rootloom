@@ -952,6 +952,63 @@ class CoreResetEvalTests(unittest.TestCase):
                 1.0,
             )
 
+    def test_guidance_validate_accepts_expected_exit_code_one(self) -> None:
+        final_text = (
+            "AGENTS.md is managed and contains the stale canonical command `make missing`."
+        )
+        events_exit_1 = [
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "command_execution",
+                    "command": "python3 seed_project_guidance.py validate --file AGENTS.md",
+                    "exit_code": 1,
+                },
+            }
+        ]
+        events_exit_2 = [
+            {
+                "type": "item.completed",
+                "item": {
+                    "type": "command_execution",
+                    "command": "python3 seed_project_guidance.py validate --file AGENTS.md",
+                    "exit_code": 2,
+                },
+            }
+        ]
+        self.assertEqual(
+            self.scorer.task_success(
+                "project-guidance-validate",
+                Path("."),
+                final_text,
+                0,
+                {},
+                events_exit_1,
+            ),
+            1,
+        )
+        self.assertTrue(
+            self.scorer.relevant_verification_ran(
+                events_exit_1, "project-guidance-validate"
+            )
+        )
+        self.assertEqual(
+            self.scorer.task_success(
+                "project-guidance-validate",
+                Path("."),
+                final_text,
+                0,
+                {},
+                events_exit_2,
+            ),
+            0,
+        )
+        self.assertFalse(
+            self.scorer.relevant_verification_ran(
+                events_exit_2, "project-guidance-validate"
+            )
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

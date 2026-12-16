@@ -20,6 +20,13 @@
       "protocol": "codex",
       "config": "plugins/rootloom/hooks/hooks.json"
     },
+    "antigravity": {
+      "runtime_status": "smoke-verified",
+      "verification": "live-cli-smoke-and-static-synthetic",
+      "event": "SessionStart",
+      "protocol": "antigravity",
+      "config": "antigravity/template/.agents/hooks.json"
+    },
     "cursor": {
       "runtime_status": "pending",
       "verification": "static-and-synthetic-only",

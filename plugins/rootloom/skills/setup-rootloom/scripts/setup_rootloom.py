@@ -56,6 +56,11 @@ PRESETS = {
     "personal": FULL_CAPABILITIES,
 }
 PRESET_ALIASES = {"engineering": "personal"}
+AUTONOMY_PROFILES = {
+    "autonomous": "Follow host full-authority mode end-to-end without redundant chat interruptions; pause only for unrequested production, spend, shared-branch force-push, or credential risks (default).",
+    "guarded": "Use conservative conversational Standard / Single action / Full confirmation prompts before high-risk, remote, or destructive actions.",
+}
+DEFAULT_AUTONOMY_PROFILE = "autonomous"
 
 
 @dataclass(frozen=True)
@@ -123,10 +128,24 @@ def components_for_capabilities(capabilities: tuple[str, ...]) -> tuple[str, ...
     return tuple(name for name in COMPONENT_DESCRIPTIONS if name in selected)
 
 
-def all_targets(root: Path) -> list[Target]:
+def normalize_autonomy_profile(value: str) -> str:
+    canonical = value.strip().lower()
+    if canonical not in AUTONOMY_PROFILES:
+        choices = ", ".join(AUTONOMY_PROFILES)
+        raise ValueError(f"autonomy profile must be one of: {choices}")
+    return canonical
+
+
+def all_targets(
+    root: Path, autonomy_profile: str = DEFAULT_AUTONOMY_PROFILE
+) -> list[Target]:
+    profile = normalize_autonomy_profile(autonomy_profile)
     assets = root / "assets" / "system"
+    agents_source = (
+        assets / "AGENTS.guarded.md" if profile == "guarded" else assets / "AGENTS.md"
+    )
     targets = [
-        Target("AGENTS.md", assets / "AGENTS.md", "global-guidance"),
+        Target("AGENTS.md", agents_source, "global-guidance"),
         Target("rules/rootloom.rules", assets / "rules" / "rootloom.rules", "command-rules"),
         Target(COMPONENT_POLICY_PATH, None, "hook-policy", kind="hook-policy"),
     ]
@@ -136,11 +155,15 @@ def all_targets(root: Path) -> list[Target]:
     return targets
 
 
-def target_catalog(root: Path, capabilities: tuple[str, ...]) -> list[Target]:
+def target_catalog(
+    root: Path,
+    capabilities: tuple[str, ...],
+    autonomy_profile: str = DEFAULT_AUTONOMY_PROFILE,
+) -> list[Target]:
     selected = set(components_for_capabilities(capabilities))
     return [
         target
-        for target in all_targets(root)
+        for target in all_targets(root, autonomy_profile)
         if target.kind == "hook-policy" or target.component in selected
     ]
 
@@ -259,10 +282,12 @@ def is_managed(path: Path, current: bytes) -> bool:
 def build_plan(
     codex_home: Path,
     capabilities: tuple[str, ...] = FULL_CAPABILITIES,
+    autonomy_profile: str = DEFAULT_AUTONOMY_PROFILE,
 ) -> tuple[str, list[Target], list[Action], dict[str, bytes]]:
     root = plugin_root()
     selected = normalize_capabilities(capabilities)
-    targets = target_catalog(root, selected)
+    profile = normalize_autonomy_profile(autonomy_profile)
+    targets = target_catalog(root, selected, profile)
     desired: dict[str, bytes] = {}
     actions: list[Action] = []
     for target in targets:
@@ -613,19 +638,33 @@ def planned_installed_files(
     return files
 
 
+def installed_autonomy_profile(state: dict[str, Any]) -> str | None:
+    if state.get("status") != "installed":
+        return None
+    raw = state.get("autonomy_profile")
+    if raw is None:
+        return DEFAULT_AUTONOMY_PROFILE
+    if not isinstance(raw, str):
+        raise ValueError("invalid installed autonomy profile")
+    return normalize_autonomy_profile(raw)
+
+
 def apply_plan(
     codex_home: Path,
     replace_conflicts: bool,
     capabilities: tuple[str, ...] = FULL_CAPABILITIES,
     operation: str = "apply",
+    autonomy_profile: str = DEFAULT_AUTONOMY_PROFILE,
 ) -> dict[str, Any]:
     with setup_lock(codex_home):
         if operation not in {"apply", "install", "upgrade"}:
             raise ValueError(f"unsupported setup operation: {operation}")
         recover_pending_transaction(codex_home)
         selected = normalize_capabilities(capabilities)
+        profile = normalize_autonomy_profile(autonomy_profile)
         previous_state = load_state(codex_home)
         current = installed_capabilities(previous_state)
+        current_profile = installed_autonomy_profile(previous_state)
         if operation == "install" and current is not None:
             raise RuntimeError("Rootloom setup is already installed; use upgrade")
         if operation == "upgrade" and current is None:
@@ -634,7 +673,11 @@ def apply_plan(
             raise RuntimeError(
                 "capability selection differs from the installed setup; roll back first"
             )
-        version, targets, actions, desired = build_plan(codex_home, selected)
+        if current_profile is not None and current_profile != profile:
+            raise RuntimeError(
+                "autonomy profile differs from the installed setup; roll back first"
+            )
+        version, targets, actions, desired = build_plan(codex_home, selected, profile)
         drifted: list[str] = []
         if current is not None:
             actions, drifted = apply_installed_drift(
@@ -670,10 +713,12 @@ def apply_plan(
             if current is not None and (
                 previous_version != version
                 or previous_state.get("files") != tracked_files
+                or previous_state.get("autonomy_profile") != profile
             ):
                 state = {
                     **previous_state,
                     "version": version,
+                    "autonomy_profile": profile,
                     "files": tracked_files,
                 }
                 atomic_write(
@@ -685,6 +730,7 @@ def apply_plan(
                     "version": version,
                     "previous_version": previous_version,
                     "capabilities": list(selected),
+                    "autonomy_profile": profile,
                     "components": list(components_for_capabilities(selected)),
                     "actions": [asdict(item) for item in actions],
                 }
@@ -692,6 +738,7 @@ def apply_plan(
                 "status": "up_to_date" if operation == "upgrade" else "unchanged",
                 "version": version,
                 "capabilities": list(selected),
+                "autonomy_profile": profile,
                 "components": list(components_for_capabilities(selected)),
                 "actions": [asdict(item) for item in actions],
             }
@@ -736,6 +783,7 @@ def apply_plan(
             "status": "installed",
             "version": version,
             "capabilities": list(selected),
+            "autonomy_profile": profile,
             "components": list(components_for_capabilities(selected)),
             "backup": str(backup.relative_to(codex_home / STATE_DIRNAME)),
             "files": planned_installed_files(actions, desired),
@@ -806,6 +854,7 @@ def apply_plan(
             "version": version,
             "previous_version": previous_state.get("version"),
             "capabilities": list(selected),
+            "autonomy_profile": profile,
             "components": list(components_for_capabilities(selected)),
             "backup": str(backup),
             "actions": [asdict(item) for item in actions],
@@ -929,10 +978,12 @@ def rollback_all(codex_home: Path) -> dict[str, Any]:
 def status_payload(
     codex_home: Path,
     capabilities: tuple[str, ...] | None = None,
+    autonomy_profile: str | None = None,
 ) -> dict[str, Any]:
     state = load_state(codex_home)
     pending = pending_transaction_payload(codex_home)
     installed = installed_capabilities(state)
+    installed_profile = installed_autonomy_profile(state)
     selected = (
         capabilities
         if capabilities is not None
@@ -940,7 +991,14 @@ def status_payload(
         if installed is not None
         else PRESETS["personal"]
     )
-    version, _targets, actions, _desired = build_plan(codex_home, selected)
+    profile = normalize_autonomy_profile(
+        autonomy_profile
+        if autonomy_profile is not None
+        else installed_profile
+        if installed_profile is not None
+        else DEFAULT_AUTONOMY_PROFILE
+    )
+    version, _targets, actions, _desired = build_plan(codex_home, selected, profile)
     drifted: list[str] = []
     if installed is not None:
         actions, drifted = apply_installed_drift(codex_home, state, actions)
@@ -953,6 +1011,7 @@ def status_payload(
         ),
         "drifted_paths": drifted,
         "capabilities": list(normalize_capabilities(selected)),
+        "autonomy_profile": profile,
         "components": list(components_for_capabilities(selected)),
         "actions": [asdict(item) for item in actions],
     }
@@ -966,6 +1025,8 @@ def catalog_payload() -> dict[str, Any]:
         "presets": {name: list(values) for name, values in PRESETS.items()},
         "capabilities": CAPABILITY_DESCRIPTIONS,
         "components": COMPONENT_DESCRIPTIONS,
+        "autonomy_profiles": AUTONOMY_PROFILES,
+        "default_autonomy_profile": DEFAULT_AUTONOMY_PROFILE,
         "compatibility_aliases": {
             "capabilities": CAPABILITY_ALIASES,
             "presets": PRESET_ALIASES,
@@ -981,6 +1042,13 @@ def print_payload(payload: dict[str, Any], json_output: bool) -> None:
     print(json.dumps(payload, indent=2, sort_keys=True))
 
 
+def parse_autonomy_profile(value: str) -> str:
+    try:
+        return normalize_autonomy_profile(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def add_selection_arguments(parser: argparse.ArgumentParser) -> None:
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
@@ -989,6 +1057,20 @@ def add_selection_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="{skills-only,guidance,personal}",
     )
     group.add_argument("--capabilities", help="comma-separated capabilities or 'none'")
+    parser.add_argument(
+        "--autonomy-profile",
+        type=parse_autonomy_profile,
+        metavar="{autonomous,guarded}",
+        help="global guidance authorization profile (default: autonomous)",
+    )
+
+
+def selected_autonomy_profile(args: argparse.Namespace, codex_home: Path) -> str:
+    explicit = getattr(args, "autonomy_profile", None)
+    if explicit is not None:
+        return normalize_autonomy_profile(explicit)
+    installed = installed_autonomy_profile(load_state(codex_home))
+    return installed if installed is not None else DEFAULT_AUTONOMY_PROFILE
 
 
 def normalize_preset(value: str) -> str:
@@ -1045,11 +1127,17 @@ def main(argv: list[str] | None = None) -> int:
             payload = catalog_payload()
         elif args.command == "plan":
             selected = selected_capabilities(args, codex_home)
-            version, _targets, actions, _desired = build_plan(codex_home, selected)
+            profile = selected_autonomy_profile(args, codex_home)
+            version, _targets, actions, _desired = build_plan(codex_home, selected, profile)
             state = load_state(codex_home)
             installed = installed_capabilities(state)
+            installed_profile = installed_autonomy_profile(state)
             drifted: list[str] = []
-            if installed is not None and installed == selected:
+            if (
+                installed is not None
+                and installed == selected
+                and installed_profile == profile
+            ):
                 actions, drifted = apply_installed_drift(
                     codex_home, state, actions
                 )
@@ -1062,30 +1150,37 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 "drifted_paths": drifted,
                 "capabilities": list(selected),
+                "autonomy_profile": profile,
                 "components": list(components_for_capabilities(selected)),
                 "actions": [asdict(item) for item in actions],
             }
         elif args.command in {"apply", "install"}:
             selected = selected_capabilities(args, codex_home)
+            profile = selected_autonomy_profile(args, codex_home)
             payload = apply_plan(
                 codex_home,
                 args.replace_conflicts,
                 selected,
                 operation=args.command,
+                autonomy_profile=profile,
             )
         elif args.command == "upgrade":
-            installed = installed_capabilities(load_state(codex_home))
+            state = load_state(codex_home)
+            installed = installed_capabilities(state)
             if installed is None:
                 raise RuntimeError("no installed Rootloom setup is available to upgrade")
+            profile = installed_autonomy_profile(state) or DEFAULT_AUTONOMY_PROFILE
             payload = apply_plan(
                 codex_home,
                 args.replace_conflicts,
                 installed,
                 operation="upgrade",
+                autonomy_profile=profile,
             )
         elif args.command == "status":
             selected = selected_capabilities(args, codex_home)
-            payload = status_payload(codex_home, selected)
+            profile = selected_autonomy_profile(args, codex_home)
+            payload = status_payload(codex_home, selected, profile)
         else:
             payload = rollback_all(codex_home) if args.all else rollback(codex_home)
     except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as exc:

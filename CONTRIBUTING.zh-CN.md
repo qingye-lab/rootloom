@@ -18,7 +18,7 @@ English: [CONTRIBUTING.md](CONTRIBUTING.md)
 需要 Git、Python 3.11+ 和 `make`：
 
 ```bash
-git clone https://github.com/liyanqing90/rootloom.git
+git clone https://github.com/qingye-lab/rootloom.git
 cd rootloom
 make validate
 ```
