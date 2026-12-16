@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scope:
@@ -22,14 +22,17 @@ jobs:
     timeout-minutes: 5
     outputs:
       primary-mode: ${{ steps.impact.outputs.primary-mode }}
+      groups: ${{ steps.impact.outputs.groups }}
+      fallback-full: ${{ steps.impact.outputs.fallback-full }}
       python-edge: ${{ steps.impact.outputs.python-edge }}
       portable: ${{ steps.impact.outputs.portable }}
+      portable-os: ${{ steps.impact.outputs.portable-os }}
       codex: ${{ steps.impact.outputs.codex }}
       full-matrix: ${{ steps.impact.outputs.full-matrix }}
 
     steps:
       - name: Check out repository history
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -39,12 +42,14 @@ jobs:
           IMPACT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           IMPACT_CANONICAL_FULL: ${{ github.event_name != 'pull_request' }}
           IMPACT_FULL_MATRIX: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          IMPACT_INCLUDE_MACOS: ${{ github.event_name != 'pull_request' }}
         run: >-
           python scripts/impact_tests.py select
           --base "$IMPACT_BASE_SHA"
           --head "$GITHUB_SHA"
           --canonical-full "$IMPACT_CANONICAL_FULL"
           --full-matrix "$IMPACT_FULL_MATRIX"
+          --include-macos "$IMPACT_INCLUDE_MACOS"
           --github-output "$GITHUB_OUTPUT"
 
   primary:
@@ -54,26 +59,26 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Check out repository history
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Run primary impact checks
         env:
-          IMPACT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IMPACT_GROUPS: ${{ needs.scope.outputs.groups }}
+          IMPACT_FALLBACK_FULL: ${{ needs.scope.outputs.fallback-full }}
           IMPACT_CANONICAL_FULL: ${{ needs.scope.outputs.primary-mode == 'full' }}
         run: >-
           python scripts/impact_tests.py run
-          --base "$IMPACT_BASE_SHA"
-          --head "$GITHUB_SHA"
+          --groups "$IMPACT_GROUPS"
+          --fallback-full "$IMPACT_FALLBACK_FULL"
           --lane primary
           --canonical-full "$IMPACT_CANONICAL_FULL"
+          --jobs auto
 
   python-edge:
     name: Runtime compatibility (Python 3.14)
@@ -83,24 +88,24 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Check out repository history
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
       - name: Run affected runtime compatibility cases
         env:
-          IMPACT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IMPACT_GROUPS: ${{ needs.scope.outputs.groups }}
+          IMPACT_FALLBACK_FULL: ${{ needs.scope.outputs.fallback-full }}
         run: >-
           python scripts/impact_tests.py run
-          --base "$IMPACT_BASE_SHA"
-          --head "$GITHUB_SHA"
+          --groups "$IMPACT_GROUPS"
+          --fallback-full "$IMPACT_FALLBACK_FULL"
           --lane compatibility
+          --jobs auto
 
   full-python-matrix:
     name: Scheduled full suite (Python ${{ matrix.python-version }})
@@ -115,10 +120,10 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -134,30 +139,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJson(needs.scope.outputs.portable-os) }}
 
     steps:
-      - name: Check out repository history
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          fetch-depth: 0
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Run affected portable contracts
         shell: bash
         env:
-          IMPACT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          IMPACT_GROUPS: ${{ needs.scope.outputs.groups }}
+          IMPACT_FALLBACK_FULL: ${{ needs.scope.outputs.fallback-full }}
           IMPACT_FULL_MATRIX: ${{ needs.scope.outputs.full-matrix }}
         run: >-
           python scripts/impact_tests.py run
-          --base "$IMPACT_BASE_SHA"
-          --head "$GITHUB_SHA"
+          --groups "$IMPACT_GROUPS"
+          --fallback-full "$IMPACT_FALLBACK_FULL"
           --lane portable
           --full-matrix "$IMPACT_FULL_MATRIX"
+          --jobs auto
 
   codex-contracts:
     name: Codex CLI contracts
@@ -168,23 +173,47 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
       - name: Set up Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
       - name: Install pinned Codex CLI
-        run: npm install --global @openai/codex@0.147.0
+        run: npm install --global --no-audit --no-fund @openai/codex@0.147.0
 
       - name: Run offline native plugin compatibility smoke
         run: make compatibility-smoke
 
       - name: Run offline portable plugin compatibility smoke
         run: make portable-compatibility-smoke
+
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs:
+      - scope
+      - primary
+      - python-edge
+      - full-python-matrix
+      - portable-platforms
+      - codex-contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require every executed job to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac
+          [ "${{ needs.scope.result }}" = "success" ] && [ "${{ needs.primary.result }}" = "success" ]

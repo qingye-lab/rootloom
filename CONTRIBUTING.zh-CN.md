@@ -112,9 +112,13 @@ python3 scripts/impact_tests.py select --path plugins/rootloom/skills/project-gu
 重命名同时覆盖原组件和目标组件；执行前立即
 显示当前命令，首个检查失败后停止。
 
-CI 的主通道运行 Pull Request 受影响的完整模块，在 `main` 保留一次规范性全量套件。
-附加 Python、macOS/Windows 通道只按受影响组件复跑
-`scripts/impact_tests.py::COMPATIBILITY_TESTS` 中逐项列出的兼容性场景。每项说明运行时或
+CI 的主通道运行 Pull Request 受影响的完整模块，在 `main` 保留一次规范性全量套件。只有
+`scope` 任务执行完整历史拉取（`fetch-depth: 0`）并把选定组件传给浅克隆的下游任务，下游通过
+纯标准库多进程分片（`--jobs auto`）并行执行 `unittest`。附加 Python 与平台通道只按受影响
+组件复跑 `scripts/impact_tests.py::COMPATIBILITY_TESTS` 中逐项列出的兼容性场景：Pull Request
+运行 `ubuntu-latest`（Python 3.11/3.14）与 `windows-latest` 以避免 macOS 运行器排队阻塞，
+`main` 推送及每周定时/手动运行则同时覆盖 `macos-latest` 与 `windows-latest`；末尾的 `ci-ok`
+汇总门禁把实际执行与按范围跳过的任务归并为单一分支保护检查。每项兼容场景说明运行时或
 操作系统风险，包括文件权限与恢复、链接与路径大小写、锁、子进程、打包后的 Shell 命令
 或标准库解析。纯策略和 Schema 断言只在主通道执行。未知路径或共享选择基础设施变化时，
 主通道跑全量，并在附加环境运行全部具名兼容场景。校验器拒绝失效名称、重复项、缺失分组

@@ -33,6 +33,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   negated clauses while preserving affirmative defect and risk signals.
 - Migrate public repository, marketplace, plugin manifest, issue template, site, and
   changelog links from `liyanqing90/rootloom` to `qingye-lab/rootloom`.
+- Optimize CI and local test execution: compute impact scope once in `scope` (`fetch-depth: 0`)
+  and pass selected groups to shallow downstream jobs, shard `unittest` across parallel
+  standard-library workers (`--jobs auto` / `JOBS ?= auto`), keep PR platform checks on
+  Linux + `windows-latest` while running `macos-latest` on `main` pushes and weekly/manual
+  matrices, add a `ci-ok` summary gate, upgrade pinned GitHub Actions SHAs, and scope
+  `cancel-in-progress` to pull requests.
 
 ### Added
 

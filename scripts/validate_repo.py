@@ -1919,14 +1919,22 @@ def validate_personal_contracts(errors: list[str]) -> None:
         "Select impact scope",
         "scripts/impact_tests.py select",
         "scripts/impact_tests.py run",
+        "needs.scope.outputs.groups",
+        "needs.scope.outputs.fallback-full",
         "needs.scope.outputs.python-edge",
+        "needs.scope.outputs.portable-os",
         "needs.scope.outputs.full-matrix",
         "--lane compatibility",
+        "--jobs auto",
+        "ci-ok:",
+        "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
         "fetch-depth: 0",
         'cron: "43 2 * * 0"',
     ):
         if required not in ci:
             errors.append(f"CI is missing release compatibility gate: {required}")
+    if ci.count("fetch-depth: 0") != 1:
+        errors.append("CI should use fetch-depth: 0 only in the scope selection job")
     compatibility = (
         ROOT / ".github" / "workflows" / "codex-compatibility.yml"
     ).read_text(encoding="utf-8")
