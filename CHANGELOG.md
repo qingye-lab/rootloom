@@ -6,7 +6,33 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [4.5.0] - 2026-12-16
+## [5.0.0] - 2026-12-16
+
+### Changed (Breaking Defaults & Public Contracts)
+
+- Switch the default optional global guidance (`assets/system/AGENTS.md`) to the host-first
+  `autonomous` profile on fresh install and legacy upgrade without `autonomy_profile` in
+  `state.json`. Teams and supervised workflows that want the previous conservative
+  `Standard` / `Single action` / `Full` conversational prompts can opt into
+  `--autonomy-profile guarded` (`assets/system/AGENTS.guarded.md`).
+- Tighten optional `rootloom.rules` so static Rules pre-allow only reversible local
+  `git commit` and read-only `git clean --dry-run` while retaining catastrophic `rm -rf`
+  hard denies; high-risk, remote-publication, deployment, and destructive commands are no
+  longer pre-allowed (`decision: null`) and defer to the host's native approval policy.
+  Recommend `--preset guidance` for optional global setup while retaining `personal` as the
+  CLI compatibility default.
+- Make `seed_project_guidance.py validate` check static command drift (`make`, `just`,
+  `npm|pnpm|yarn|bun run`) for unmarked `AGENTS.md` files as well as managed blocks, exiting
+  `1` (`stale_command_reference`) when referenced targets are missing from existing manifests.
+- Split `finalize_change.py` into focused Evidence runner modules (`runner/scope.py`,
+  `runner/compare.py`, `runner/report.py`, and isolated `runner/legacy_baseline_v2.py`) while
+  preserving frozen Baseline v2–v4 and Summary revision 5 wire formats, public Skill names,
+  and Setup CLI compatibility aliases.
+- Keep heuristic task-text signals in `runner/intelligence.py` advisory (`basis:
+  heuristic-text`) unless backed by changed paths or bound in the change contract, and strip
+  negated clauses while preserving affirmative defect and risk signals.
+- Migrate public repository, marketplace, plugin manifest, issue template, site, and
+  changelog links from `liyanqing90/rootloom` to `qingye-lab/rootloom`.
 
 ### Added
 
@@ -14,47 +40,28 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   adapter (`adapters/rootloom/antigravity/`), `--protocol antigravity` protojson output and
   `workspacePaths` handling in `seed_project_guidance.py`, bilingual docs, and live CLI
   compatibility smoke (`make antigravity-compatibility-smoke`).
-- Add `--autonomy-profile {autonomous,guarded}` to `setup_rootloom.py` with a host-first
-  `autonomous` default (`assets/system/AGENTS.md`) and opt-in conservative `guarded` profile
-  (`assets/system/AGENTS.guarded.md`), persisted across `status` and `upgrade`.
-- Add static command-drift and missing-relative-path validation in `seed_project_guidance.py
-  validate` for both managed and unmarked `AGENTS.md` files against `Makefile`, `justfile` /
-  `Justfile` / `.justfile`, and `package.json` without executing repository commands.
+- Add `--autonomy-profile {autonomous,guarded}` to `setup_rootloom.py`, persisted across
+  `status` and `upgrade`.
+- Add non-blocking missing relative path warnings (`missing_path_reference`) in
+  `seed_project_guidance.py validate` with repository containment enforcement.
 - Add a zero-telemetry static website contract suite (`tests/test_website.py`) and personal
   site entry on the GitHub Pages landing page.
-
-### Changed
-
-- Tighten optional `rootloom.rules` so static Rules pre-allow only reversible local
-  `git commit` and read-only `git clean --dry-run` while retaining catastrophic `rm -rf`
-  hard denies; high-risk, remote-publication, deployment, and destructive commands remain
-  unmatched (`decision: null`) and defer to the host's native approval policy. Recommend
-  `--preset guidance` for optional global setup while retaining `personal` as the CLI
-  compatibility default.
-- Split `finalize_change.py` into focused Evidence runner modules (`runner/scope.py`,
-  `runner/compare.py`, `runner/report.py`, and isolated `runner/legacy_baseline_v2.py`) while
-  preserving frozen Baseline v2–v4 and Summary revision 5 wire formats.
-- Keep heuristic task-text signals in `runner/intelligence.py` advisory (`basis:
-  heuristic-text`) unless backed by changed paths or bound in the change contract, and strip
-  negated clauses while preserving affirmative defect and risk signals.
-- Migrate public repository, marketplace, plugin manifest, issue template, site, and
-  changelog links from `liyanqing90/rootloom` to `qingye-lab/rootloom`.
 
 ### Fixed
 
 - Accept exit code `1` from `seed_project_guidance.py validate` in Core Reset validation
   scoring when checking intentionally invalid guidance fixtures.
 - Enforce repository containment when validating relative path references in guidance files,
-  and support `Makefile` compact/multi-target rules and `justfile` parameterized recipes and
-  aliases without false-positive stale-command errors.
+  and support `Makefile` compact/multi-target rules and `justfile` / `Justfile` /
+  `.justfile` parameterized recipes and aliases without false-positive stale-command errors.
 - Map `.github/workflows/release-evidence.yml` changes in `scripts/impact_tests.py` to its
   actual `setup` and `packaging` test groups.
 
 ### Removed
 
 - Remove retired third-party VibeLoft browser telemetry from `index.html`,
-  `scripts/verify_vibeloft_runtime.py`, `tests/test_web_telemetry.py`, the release telemetry
-  step, and its superseded decision record.
+  `make telemetry-check`, `scripts/verify_vibeloft_runtime.py`, `tests/test_web_telemetry.py`,
+  the release telemetry step, and its superseded decision record.
 - Remove unused legacy `EXECPLAN.template.md` and `evals/core-reset/results-v1.example.json`.
 
 ## [4.4.0] - 2026-09-08
@@ -938,8 +945,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A deterministic high-assurance `codex exec` runner with one writer, exact scope gates, structured outputs, real verification, independent review, and a bounded repair cycle.
 - Bilingual documentation, architecture and capability visuals, tests, CI, security policy, contribution guidance, and release governance.
 
-[Unreleased]: https://github.com/qingye-lab/rootloom/compare/v4.5.0...HEAD
-[4.5.0]: https://github.com/qingye-lab/rootloom/compare/v4.4.0...v4.5.0
+[Unreleased]: https://github.com/qingye-lab/rootloom/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/qingye-lab/rootloom/compare/v4.4.0...v5.0.0
 [4.4.0]: https://github.com/qingye-lab/rootloom/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/qingye-lab/rootloom/compare/v4.2.2...v4.3.0
 [4.2.2]: https://github.com/qingye-lab/rootloom/compare/v4.2.1...v4.2.2
